@@ -245,6 +245,28 @@ with a dash, such as `v0.2.0-rc.1`, is a prerelease.
 Both paths need the `CARGO_REGISTRY_TOKEN` secret of the repository. A published
 version never changes, so a fix is a new version.
 
+## Why this crate exists
+
+I build this parser because I want the fastest web engine in the world.
+
+That engine is Zip, a browser engine in Rust with its own shell for macOS. A
+browser spends much of its life reading HTML, so the parser is the first place
+where speed is won or lost. The tree it builds is what the style, layout and
+script stages all walk: a slow parser makes every stage after it slower.
+
+So the parser is a brick of Zip that stands alone. It has its own repository, its
+own suite and no dependency on the rest of the engine, and the benchmark in
+`bench/` measures it against the Rust parsers people use today, on the same input
+and the same work. It reads these pages faster and takes less memory than
+`html5ever` and `scraper`. The numbers are on this page, not in a claim.
+
+The same rule holds for the next bricks, such as the URL parser and the selector
+matcher: one part, one suite, one measurement. Speed is easy to claim and hard to
+keep, so every brick keeps its own number.
+
+Zip is not a working browser yet. The parser is ready to use, and it is the first
+stone of the engine I want.
+
 ## License
 
 MIT. See [LICENSE](LICENSE).
