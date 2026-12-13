@@ -13,6 +13,7 @@
 use super::rules::is_special;
 use super::TreeBuilder;
 use super::TreeSink;
+use std::borrow::Cow;
 
 /// Maximum number of outer loop passes, as the specification requires.
 const MAX_OUTER_PASSES: usize = 8;
@@ -115,6 +116,10 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
             Bookmark::After(anchor) => self.active.position(anchor).map(|index| index + 1),
         };
         let insert_at = insert_at.unwrap_or_else(|| self.active.len());
+        let formatting_attributes = formatting_attributes
+            .into_iter()
+            .map(|(name, value)| (Cow::Owned(name), Cow::Owned(value)))
+            .collect();
         self.active
             .insert(insert_at, replacement, formatting_attributes);
 

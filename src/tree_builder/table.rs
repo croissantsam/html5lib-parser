@@ -4,6 +4,8 @@
 //! cell. Content that does not belong in a table is foster parented: it goes
 //! before the table, in the parent of the table, as the specification requires.
 
+use std::borrow::Cow;
+
 use super::rules::{is_whitespace, split_leading_whitespace};
 use super::TreeSink;
 use super::{Mode, TreeBuilder};
@@ -32,7 +34,7 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
                 name,
                 attributes,
                 self_closing,
-            } => match name.as_str() {
+            } => match name.as_ref() {
                 "caption" => {
                     self.clear_to_table_context();
                     self.push_marker();
@@ -116,7 +118,7 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
                     self_closing,
                 }),
             },
-            Token::EndTag { name } => match name.as_str() {
+            Token::EndTag { name } => match name.as_ref() {
                 "table" => {
                     let _ = self.close_table();
                 }
@@ -136,7 +138,7 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
                 ref name,
                 ref attributes,
                 self_closing,
-            } => match name.as_str() {
+            } => match name.as_ref() {
                 "tr" => {
                     self.clear_to_table_body_context();
                     self.append_element("tr", attributes.clone());
@@ -163,7 +165,7 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
                 }
                 _ => self.reprocess_in_table(token),
             },
-            Token::EndTag { ref name } => match name.as_str() {
+            Token::EndTag { ref name } => match name.as_ref() {
                 "tbody" | "tfoot" | "thead" => {
                     if self.named_in_table_scope(name) {
                         let _ = self.close_section();
@@ -186,7 +188,7 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
                 ref name,
                 ref attributes,
                 self_closing,
-            } => match name.as_str() {
+            } => match name.as_ref() {
                 "td" | "th" => {
                     self.clear_to_row_context();
                     self.append_element(name, attributes.clone());
@@ -204,7 +206,7 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
                 }
                 _ => self.reprocess_in_table(token),
             },
-            Token::EndTag { ref name } => match name.as_str() {
+            Token::EndTag { ref name } => match name.as_ref() {
                 "tr" => {
                     if self.named_in_table_scope("tr") {
                         let _ = self.close_row();
@@ -228,7 +230,7 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
 
     pub(super) fn process_in_cell(&mut self, token: Token) {
         match token {
-            Token::EndTag { ref name } => match name.as_str() {
+            Token::EndTag { ref name } => match name.as_ref() {
                 "td" | "th" => {
                     if self.named_in_table_scope(name) {
                         let _ = self.close_cell();
@@ -246,7 +248,7 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
             },
             Token::StartTag { ref name, .. }
                 if matches!(
-                    name.as_str(),
+                    name.as_ref(),
                     "caption"
                         | "col"
                         | "colgroup"
@@ -279,7 +281,7 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
                     return;
                 }
                 if self.column_group_open() && self.leave_column_group() {
-                    self.process(Token::Text(rest.to_owned()));
+                    self.process(Token::Text(Cow::Owned(rest.to_owned())));
                 }
             }
             Token::Comment(text) => {
@@ -295,7 +297,7 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
                 name,
                 attributes,
                 self_closing,
-            } => match name.as_str() {
+            } => match name.as_ref() {
                 "col" => {
                     let column = self.create_element("col", attributes);
                     self.attach(self.current(), column);
@@ -315,7 +317,7 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
                     }
                 }
             },
-            Token::EndTag { name } => match name.as_str() {
+            Token::EndTag { name } => match name.as_ref() {
                 "colgroup" => {
                     let _ = self.leave_column_group();
                 }
@@ -343,7 +345,7 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
             }
             Token::EndTag { ref name }
                 if matches!(
-                    name.as_str(),
+                    name.as_ref(),
                     "body"
                         | "col"
                         | "colgroup"
@@ -357,7 +359,7 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
                 ) => {}
             Token::StartTag { ref name, .. }
                 if matches!(
-                    name.as_str(),
+                    name.as_ref(),
                     "caption"
                         | "col"
                         | "colgroup"
@@ -553,7 +555,7 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
                 self.pop_open();
                 continue;
             };
-            if names.contains(&name.as_str()) {
+            if names.contains(&name.as_ref()) {
                 break;
             }
             self.pop_open();

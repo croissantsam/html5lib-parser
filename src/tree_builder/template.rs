@@ -14,12 +14,14 @@ use super::TreeSink;
 use super::{Mode, TreeBuilder};
 use crate::token::Token;
 
+use crate::token::Attributes;
+
 impl<S: TreeSink> TreeBuilder<'_, S> {
     /// Inserts a template element and its contents node.
     ///
     /// A template content is never a frameset, so the frameset-ok flag is
     /// cleared, as the specification requires.
-    pub(super) fn start_template(&mut self, attributes: Vec<(String, String)>) {
+    pub(super) fn start_template(&mut self, attributes: Attributes<'_>) {
         self.frameset_ok = false;
         let template = self.append_element("template", attributes);
         let contents = self.sink.create_contents();
@@ -60,7 +62,7 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
                 name,
                 attributes,
                 self_closing,
-            } => match name.as_str() {
+            } => match name.as_ref() {
                 "base" | "basefont" | "bgsound" | "link" | "meta" | "noframes" | "script"
                 | "style" | "template" | "title" => self.process_in_head(Token::StartTag {
                     name,

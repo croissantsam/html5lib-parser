@@ -9,7 +9,10 @@
 //!
 //! The list holds node handles of one [`TreeSink`], so it is generic over them.
 
+use std::borrow::Cow;
+
 use super::{TreeBuilder, TreeSink};
+use crate::token::Attributes;
 
 /// One entry: the element, and the attributes it had when it entered the list.
 ///
@@ -20,6 +23,24 @@ use super::{TreeBuilder, TreeSink};
 struct Entry<N> {
     node: N,
     attributes: Vec<(String, String)>,
+}
+
+/// Copies the attributes of a token into owned strings.
+///
+/// An attribute that is already owned keeps its allocation.
+fn owned(attributes: Attributes<'_>) -> Vec<(String, String)> {
+    attributes
+        .into_iter()
+        .map(|(name, value)| (name.into_owned(), value.into_owned()))
+        .collect()
+}
+
+/// Returns the attributes of an entry, owned.
+fn owned_slice(attributes: &[(String, String)]) -> Attributes<'static> {
+    attributes
+        .iter()
+        .map(|(name, value)| (Cow::Owned(name.to_owned()), Cow::Owned(value.to_owned())))
+        .collect()
 }
 
 /// The list of active formatting elements, oldest first.
@@ -65,8 +86,11 @@ impl<N: Copy + PartialEq> ActiveFormatting<N> {
     }
 
     /// Appends an element with the attributes it was created from.
-    pub(super) fn push(&mut self, node: N, attributes: Vec<(String, String)>) {
-        self.entries.push(Entry { node, attributes });
+    pub(super) fn push(&mut self, node: N, attributes: Attributes<'_>) {
+        self.entries.push(Entry {
+            node,
+            attributes: owned(attributes),
+        });
     }
 
     /// Removes the element at `index`.
@@ -87,9 +111,15 @@ impl<N: Copy + PartialEq> ActiveFormatting<N> {
     }
 
     /// Inserts an element at `index`, clamped to the list length.
-    pub(super) fn insert(&mut self, index: usize, node: N, attributes: Vec<(String, String)>) {
+    pub(super) fn insert(&mut self, index: usize, node: N, attributes: Attributes<'_>) {
         let index = index.min(self.entries.len());
-        self.entries.insert(index, Entry { node, attributes });
+        self.entries.insert(
+            index,
+            Entry {
+                node,
+                attributes: owned(attributes),
+            },
+        );
     }
 
     /// Replaces every entry that refers to `old` with `new`.
@@ -149,14 +179,14 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
     /// Only entries after the last marker count, so a cell, a caption or a
     /// template keeps its own entries out of the comparison.
     fn earliest_duplicate(&self, node: S::Node) -> Option<S::Node> {
-        let attributes = self.attributes_of(node);
+        let attributes = owned(self.attributes_of(node));
         let name = self.element_name(node)?.to_owned();
         let mut matching = Vec::new();
         for index in self.active.last_marker()..self.active.len() {
             let Some(candidate) = self.active.get(index) else {
                 break;
             };
-            if self.element_name(candidate) != Some(name.as_str()) {
+            if self.element_name(candidate) != Some(name.as_ref()) {
                 continue;
             }
             let mut other = self
@@ -252,7 +282,7 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
             };
             // The clone keeps the attributes of the token that created the
             // entry, not the attributes that the element has now.
-            let Some(attributes) = self.active.attributes_at(index).map(<[_]>::to_vec) else {
+            let Some(attributes) = self.active.attributes_at(index).map(owned_slice) else {
                 break;
             };
             let element = self.append_element(&name, attributes);

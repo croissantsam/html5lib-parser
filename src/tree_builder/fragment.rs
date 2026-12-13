@@ -5,6 +5,8 @@
 //! builder therefore attaches a context clone, parses into it, and the finished
 //! document holds the clone's children directly.
 
+use std::borrow::Cow;
+
 use super::TreeSink;
 use super::{Mode, ParseOptions, TreeBuilder};
 use crate::sink::Namespace;
@@ -37,7 +39,7 @@ pub fn parse_fragment_into<S: TreeSink>(
     match raw {
         Some(text) => {
             if !text.is_empty() {
-                builder.process(Token::Text(text));
+                builder.process(Token::Text(Cow::Owned(text)));
             }
         }
         None => {
@@ -83,9 +85,7 @@ fn raw_context_text(
     };
     let text = input.replace('\0', "\u{fffd}");
     if decode {
-        Some(crate::character_references::decode_character_references(
-            &text,
-        ))
+        Some(crate::character_references::decode_character_references(&text).into_owned())
     } else {
         Some(text)
     }

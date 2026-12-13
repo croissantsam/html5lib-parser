@@ -9,7 +9,7 @@ mod tag;
 use std::borrow::Cow;
 
 use crate::character_references::decode_character_references;
-use crate::raw_text::{find_raw_end, raw_text_for, RawText, RawTextEnd};
+use crate::raw_text::{find_raw_end, RawText, RawTextEnd};
 use crate::token::Token;
 
 /// Streaming HTML tokenizer over decoded UTF-8 text.
@@ -62,7 +62,7 @@ impl<'a> Tokenizer<'a> {
         self.raw = None;
     }
 
-    pub(crate) fn next_token(&mut self) -> Token {
+    pub(crate) fn next_token(&mut self) -> Token<'_> {
         if self.raw.is_some() {
             return self.raw_text();
         }
@@ -106,10 +106,10 @@ impl<'a> Tokenizer<'a> {
                 self.position = self.input.len();
                 return Token::Eof;
             }
-            if let Some(token) = self.processing_instruction() {
-                return token;
-            }
-            return self.bogus_comment(1);
+            return match self.processing_instruction() {
+                Some(token) => token,
+                None => self.bogus_comment(1),
+            };
         }
         if let Some(after_slash) = remaining.strip_prefix("</") {
             match after_slash.chars().next() {
@@ -135,20 +135,21 @@ impl<'a> Tokenizer<'a> {
             return self.start_tag();
         }
         self.position += 1;
-        Token::Text("<".to_owned())
+        Token::Text(Cow::Borrowed("<"))
     }
 
-    fn text_until_tag(&mut self) -> Token {
+    fn text_until_tag(&mut self) -> Token<'_> {
         let rest = &self.input[self.position..];
         let end = rest.find('<').unwrap_or(rest.len());
         // A run of characters is one token, whitespace included: an insertion
         // mode that keeps whitespace where it is splits the run itself.
         let text = &rest[..end];
         self.position += end;
+        // Text with no `&` stays borrowed, so the usual run copies nothing.
         Token::Text(decode_character_references(text))
     }
 
-    fn comment(&mut self) -> Token {
+    fn comment(&mut self) -> Token<'_> {
         self.position += 4;
         let rest = &self.input[self.position..];
         // `<!-->` and `<!--->` close an empty comment at once.
@@ -182,7 +183,7 @@ impl<'a> Tokenizer<'a> {
     /// Returns `None` when the target is not valid, or starts with `xml`, so
     /// the caller falls back to a bogus comment. The cursor moves only on a
     /// match.
-    fn processing_instruction(&mut self) -> Option<Token> {
+    fn processing_instruction(&mut self) -> Option<Token<'static>> {
         let rest = &self.input[self.position + 2..];
         let mut chars = rest.char_indices();
         let (_, first) = chars.next()?;
@@ -232,7 +233,7 @@ impl<'a> Tokenizer<'a> {
     /// the section is text or a bogus comment: the token is a comment that
     /// starts with a NUL, which no real comment holds. The tree builder keeps
     /// it as text in foreign content and as the usual comment elsewhere.
-    fn cdata(&mut self) -> Token {
+    fn cdata(&mut self) -> Token<'_> {
         self.position += 9;
         let rest = &self.input[self.position..];
         match rest.find("]]>") {
@@ -249,7 +250,7 @@ impl<'a> Tokenizer<'a> {
         }
     }
 
-    fn bogus_comment(&mut self, marker: usize) -> Token {
+    fn bogus_comment(&mut self, marker: usize) -> Token<'_> {
         self.position += marker;
         let rest = &self.input[self.position..];
         let end = rest.find('>').unwrap_or(rest.len());
@@ -261,7 +262,7 @@ impl<'a> Tokenizer<'a> {
         Token::Comment(content.replace('\0', "\u{fffd}"))
     }
 
-    fn doctype(&mut self) -> Token {
+    fn doctype(&mut self) -> Token<'_> {
         self.position += 9;
         self.skip_whitespace();
         let name = self.take_lowercased(&[' ', '\t', '\n', '\r', '\x0c', '>']);
@@ -322,7 +323,7 @@ impl<'a> Tokenizer<'a> {
         Some(value)
     }
 
-    fn raw_text(&mut self) -> Token {
+    fn raw_text(&mut self) -> Token<'_> {
         let Some(raw) = self.raw.as_ref() else {
             return Token::Eof;
         };
@@ -341,59 +342,50 @@ impl<'a> Tokenizer<'a> {
                 cut_off: false,
             })
         };
-        let mut text = &content[..end.offset];
-        if name == "textarea" {
-            text = text
-                .strip_prefix("\r\n")
-                .or_else(|| text.strip_prefix('\n'))
-                .unwrap_or(text);
+        // A `textarea` drops one newline directly after its start tag.
+        let mut start = 0;
+        if name == "textarea" && content.starts_with("\r\n") {
+            start = 2;
+        } else if name == "textarea" && content.starts_with('\n') {
+            start = 1;
         }
+        let stop = end.offset;
         // A close tag cut off before its `>` is dropped with the rest of the
         // input, so no end tag token follows the text.
+        let text_start = self.position + start;
         self.position = if end.cut_off {
             self.input.len()
         } else {
             self.position + end.offset
         };
         self.raw = None;
-        if text.is_empty() {
+        if stop == start {
             return self.next_token();
         }
+        let text = &self.input[text_start..self.position.min(text_start + stop - start)];
         // A NUL in raw text has no representation, so it becomes U+FFFD.
+        if !text.contains('\0') {
+            return if decode {
+                Token::Text(decode_character_references(text))
+            } else {
+                Token::Text(Cow::Borrowed(text))
+            };
+        }
         let text = text.replace('\0', "\u{fffd}");
         if decode {
-            Token::Text(decode_character_references(&text))
+            Token::Text(Cow::Owned(decode_character_references(&text).into_owned()))
         } else {
-            Token::Text(text)
+            Token::Text(Cow::Owned(text))
         }
     }
 
     fn skip_whitespace(&mut self) {
-        let input = self.input.as_bytes();
-        let mut position = self.position;
-        while input.get(position).is_some_and(u8::is_ascii_whitespace) {
-            position += 1;
-        }
-        self.position = position;
+        skip_whitespace(&self.input, &mut self.position);
     }
 
     fn take_until(&mut self, stop: &[char]) -> String {
         let rest = &self.input[self.position..];
-        let end = match ascii_stop_mask(stop) {
-            // Every stop set here is ASCII, so a byte scan with one bit test
-            // per byte is enough. Bytes of a multi-byte character are all
-            // above `0x7f` and cannot match.
-            Some(mask) => rest
-                .as_bytes()
-                .iter()
-                .position(|byte| *byte < 0x80 && (mask >> byte) & 1 == 1)
-                .unwrap_or(rest.len()),
-            None => rest
-                .char_indices()
-                .find(|(_, character)| stop.contains(character))
-                .map(|(index, _)| index)
-                .unwrap_or(rest.len()),
-        };
+        let end = scan_until(rest, stop);
         let text = rest[..end].to_owned();
         self.position += end;
         text
@@ -405,13 +397,46 @@ impl<'a> Tokenizer<'a> {
         text.make_ascii_lowercase();
         text
     }
+}
 
-    /// Applies raw text state for a just-scanned start tag name.
-    pub(super) fn begin_raw_text(&mut self, name: &str) {
-        if let Some(raw) = raw_text_for(name, self.scripting) {
-            self.raw = Some(raw);
-        }
+/// Returns the length of the text at the start of `slice` that holds none of
+/// `stop`.
+fn scan_until(slice: &str, stop: &[char]) -> usize {
+    match ascii_stop_mask(stop) {
+        // Every stop set here is ASCII, so a byte scan with one bit test per
+        // byte is enough. Bytes of a multi-byte character are all above `0x7f`
+        // and cannot match.
+        Some(mask) => slice
+            .as_bytes()
+            .iter()
+            .position(|byte| *byte < 0x80 && (mask >> byte) & 1 == 1)
+            .unwrap_or(slice.len()),
+        None => slice
+            .char_indices()
+            .find(|(_, character)| stop.contains(character))
+            .map(|(index, _)| index)
+            .unwrap_or(slice.len()),
     }
+}
+
+/// Moves `position` past the ASCII whitespace at the start of `input`.
+fn skip_whitespace(input: &str, position: &mut usize) {
+    let bytes = input.as_bytes();
+    let mut at = *position;
+    while bytes.get(at).is_some_and(u8::is_ascii_whitespace) {
+        at += 1;
+    }
+    *position = at;
+}
+
+/// Returns `text` in ASCII lowercase, borrowed when it already is.
+fn lowercased(text: &str) -> Cow<'_, str> {
+    if text.is_ascii() && !text.bytes().any(|byte| byte.is_ascii_uppercase()) {
+        return Cow::Borrowed(text);
+    }
+    let mut text = text.to_owned();
+    text.make_ascii_lowercase();
+    Cow::Owned(text)
 }
 
 /// Turns a stop set into a mask of its ASCII bytes, or `None` when one of them

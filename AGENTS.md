@@ -9,9 +9,14 @@ CSS, layout, networking, I/O or
 engine policy belongs here. The crate never executes a script: it calls the hook
 that the caller supplies.
 
-This crate is the public face of the project: it has no dependencies, and it is
-published on crates.io. Keep it that way. It lives in its own repository, and
-the engine of the project uses it through a path dependency.
+This crate is a brick of the project: one spec area, one suite, no engine
+dependency. It is also the public face of the project: it has no dependencies,
+and it is published on crates.io. Keep it that way. It lives in its own
+repository, and the engine of the project uses it through a path dependency.
+
+This repository belongs to the project. Its code, tests and docs are editable
+and pushable: it is not read-only vendor code. Only the WPT case files under
+`tests/tree-construction` are upstream data.
 
 ## Public API
 

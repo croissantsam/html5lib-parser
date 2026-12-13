@@ -10,10 +10,12 @@
 //! Every other token runs through the body rules, so an option keeps its text
 //! and its markup.
 
+use std::borrow::Cow;
+
 use super::rules::is_special;
 use super::TreeSink;
 use super::{Mode, TreeBuilder};
-use crate::token::Token;
+use crate::token::{Attributes, Token};
 
 /// The start and end tags that close a select inside a table.
 const TABLE_PARTS: [&str; 8] = [
@@ -29,7 +31,7 @@ enum Copied {
         /// The tag name.
         name: String,
         /// The attributes, as name and value pairs.
-        attributes: Vec<(String, String)>,
+        attributes: Attributes<'static>,
     },
 }
 
@@ -40,13 +42,13 @@ fn is_hidden_from_selectedcontent(name: &str) -> bool {
 
 impl<S: TreeSink> TreeBuilder<'_, S> {
     /// The "in select" insertion mode.
-    pub(super) fn process_in_select(&mut self, token: Token) {
+    pub(super) fn process_in_select(&mut self, token: Token<'_>) {
         match token {
             Token::StartTag {
                 name,
                 attributes,
                 self_closing,
-            } => match name.as_str() {
+            } => match name.as_ref() {
                 "option" => self.start_option(attributes),
                 "optgroup" => self.start_optgroup(attributes),
                 "hr" => self.start_hr(attributes),
@@ -64,7 +66,7 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
                     self_closing,
                 }),
             },
-            Token::EndTag { name } => match name.as_str() {
+            Token::EndTag { name } => match name.as_ref() {
                 "option" => self.end_option(),
                 "optgroup" => self.end_optgroup(),
                 "select" => self.end_select(),
@@ -81,8 +83,8 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
     /// a cell, a row or a caption continues in the table that holds the select.
     pub(super) fn process_in_select_in_table(&mut self, token: Token) {
         let closes = match &token {
-            Token::StartTag { name, .. } => TABLE_PARTS.contains(&name.as_str()),
-            Token::EndTag { name } => TABLE_PARTS.contains(&name.as_str()),
+            Token::StartTag { name, .. } => TABLE_PARTS.contains(&name.as_ref()),
+            Token::EndTag { name } => TABLE_PARTS.contains(&name.as_ref()),
             _ => false,
         };
         if !closes {
@@ -101,7 +103,7 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
     }
 
     /// Inserts a select element and picks the mode that holds its children.
-    pub(super) fn start_select(&mut self, attributes: Vec<(String, String)>) {
+    pub(super) fn start_select(&mut self, attributes: Attributes<'_>) {
         self.frameset_ok = false;
         self.reconstruct_formatting();
         self.append_element("select", attributes);
@@ -122,7 +124,7 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
     }
 
     /// Inserts an option, after the option or optgroup that it replaces.
-    fn start_option(&mut self, attributes: Vec<(String, String)>) {
+    fn start_option(&mut self, attributes: Attributes<'_>) {
         if self.named_in_scope("select") {
             self.close_implied_end_tags(Some("optgroup"));
         } else if self.is_current("option") {
@@ -133,7 +135,7 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
     }
 
     /// Inserts an optgroup, after the option and optgroup that it replaces.
-    fn start_optgroup(&mut self, attributes: Vec<(String, String)>) {
+    fn start_optgroup(&mut self, attributes: Attributes<'_>) {
         if self.named_in_scope("select") {
             self.close_implied_end_tags(None);
         } else if self.is_current("option") {
@@ -145,7 +147,7 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
 
     /// Inserts an hr as a child of the select, so that it is a sibling of the
     /// option and optgroup elements around it.
-    fn start_hr(&mut self, attributes: Vec<(String, String)>) {
+    fn start_hr(&mut self, attributes: Attributes<'_>) {
         if self.paragraph_in_button_scope() {
             self.close_element("p");
         }
@@ -168,12 +170,12 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
     /// An input leaves the open select, and belongs to the content around it.
     ///
     /// The select of a fragment context cannot close, so its input is dropped.
-    fn start_input_in_select(&mut self, attributes: Vec<(String, String)>, self_closing: bool) {
+    fn start_input_in_select(&mut self, attributes: Attributes<'_>, self_closing: bool) {
         if self.in_select_fragment() || !self.leave_select() {
             return;
         }
         self.process_in_body(Token::StartTag {
-            name: "input".to_owned(),
+            name: Cow::Borrowed("input"),
             attributes,
             self_closing,
         });

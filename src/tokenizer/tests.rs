@@ -1,17 +1,60 @@
+use std::borrow::Cow;
+
 use super::Tokenizer;
 use crate::token::Token;
 
-fn tokenize(input: &str) -> Vec<Token> {
+/// Returns every token of `input`, owning what the tokenizer would borrow.
+fn tokenize(input: &str) -> Vec<Token<'static>> {
     let mut tokenizer = Tokenizer::new(input);
-    std::iter::from_fn(|| {
-        let token = tokenizer.next_token();
+    let mut tokens = Vec::new();
+    loop {
+        let token = owned(tokenizer.next_token());
         if token == Token::Eof {
-            None
-        } else {
-            Some(token)
+            return tokens;
         }
-    })
-    .collect()
+        tokens.push(token);
+    }
+}
+
+/// Copies the borrowed parts of a token, so it outlives the tokenizer.
+fn owned(token: Token<'_>) -> Token<'static> {
+    match token {
+        Token::Text(text) => Token::Text(Cow::Owned(text.into_owned())),
+        Token::StartTag {
+            name,
+            attributes,
+            self_closing,
+        } => Token::StartTag {
+            name: Cow::Owned(name.into_owned()),
+            attributes: attributes
+                .into_iter()
+                .map(|(name, value)| {
+                    (
+                        Cow::Owned(name.into_owned()),
+                        Cow::Owned(value.into_owned()),
+                    )
+                })
+                .collect(),
+            self_closing,
+        },
+        Token::EndTag { name } => Token::EndTag {
+            name: Cow::Owned(name.into_owned()),
+        },
+        Token::Comment(text) => Token::Comment(text),
+        Token::ProcessingInstruction { target, data } => {
+            Token::ProcessingInstruction { target, data }
+        }
+        Token::Doctype {
+            name,
+            public_id,
+            system_id,
+        } => Token::Doctype {
+            name,
+            public_id,
+            system_id,
+        },
+        Token::Eof => Token::Eof,
+    }
 }
 
 #[test]
@@ -21,8 +64,8 @@ fn keeps_the_bytes_of_a_non_ascii_tag_name() {
     assert_eq!(
         tokens[0],
         Token::StartTag {
-            name: "pété".to_owned(),
-            attributes: vec![("xé".to_owned(), String::new())],
+            name: Cow::Owned("pété".to_owned()),
+            attributes: vec![(Cow::Owned("xé".to_owned()), Cow::Owned(String::new()))],
             self_closing: false,
         }
     );
@@ -35,17 +78,20 @@ fn tokenizes_tags_attributes_and_text() {
         tokens,
         vec![
             Token::StartTag {
-                name: "div".to_owned(),
+                name: Cow::Owned("div".to_owned()),
                 attributes: vec![
-                    ("id".to_owned(), "main".to_owned()),
-                    ("class".to_owned(), "big small".to_owned()),
-                    ("disabled".to_owned(), String::new()),
+                    (Cow::Owned("id".to_owned()), Cow::Owned("main".to_owned())),
+                    (
+                        Cow::Owned("class".to_owned()),
+                        Cow::Owned("big small".to_owned())
+                    ),
+                    (Cow::Owned("disabled".to_owned()), Cow::Owned(String::new())),
                 ],
                 self_closing: false,
             },
-            Token::Text("Hello".to_owned()),
+            Token::Text(Cow::Owned("Hello".to_owned())),
             Token::EndTag {
-                name: "div".to_owned(),
+                name: Cow::Owned("div".to_owned()),
             },
         ]
     );
@@ -57,7 +103,13 @@ fn decodes_an_unquoted_attribute_value() {
     let Token::StartTag { attributes, .. } = &tokens[0] else {
         panic!("expected a start tag");
     };
-    assert_eq!(attributes, &[("href".to_owned(), "/p?a=1&b=2".to_owned())]);
+    assert_eq!(
+        attributes,
+        &[(
+            Cow::Owned("href".to_owned()),
+            Cow::Owned("/p?a=1&b=2".to_owned())
+        )]
+    );
 }
 
 #[test]
@@ -66,7 +118,10 @@ fn skips_whitespace_around_an_attribute_value() {
     let Token::StartTag { attributes, .. } = &tokens[0] else {
         panic!("expected a start tag");
     };
-    assert_eq!(attributes, &[("id".to_owned(), "x".to_owned())]);
+    assert_eq!(
+        attributes,
+        &[(Cow::Owned("id".to_owned()), Cow::Owned("x".to_owned()))]
+    );
 }
 
 #[test]
@@ -75,18 +130,24 @@ fn keeps_first_duplicate_attribute() {
     let Token::StartTag { attributes, .. } = &tokens[0] else {
         panic!("expected a start tag");
     };
-    assert_eq!(attributes, &[("a".to_owned(), "1".to_owned())]);
+    assert_eq!(
+        attributes,
+        &[(Cow::Owned("a".to_owned()), Cow::Owned("1".to_owned()))]
+    );
 }
 
 #[test]
 fn decodes_character_references() {
     let tokens = tokenize("A &amp; B &#65; &#x1F600; &unknown;");
-    assert_eq!(tokens, vec![Token::Text("A & B A 😀 &unknown;".to_owned())]);
+    assert_eq!(
+        tokens,
+        vec![Token::Text(Cow::Owned("A & B A 😀 &unknown;".to_owned()))]
+    );
     assert_eq!(
         tokenize("<p title=\"a&amp;b\">"),
         vec![Token::StartTag {
-            name: "p".to_owned(),
-            attributes: vec![("title".to_owned(), "a&b".to_owned())],
+            name: Cow::Owned("p".to_owned()),
+            attributes: vec![(Cow::Owned("title".to_owned()), Cow::Owned("a&b".to_owned()))],
             self_closing: false,
         }]
     );
@@ -105,11 +166,11 @@ fn tokenizes_comments_and_doctype() {
                 system_id: None,
             },
             Token::StartTag {
-                name: "p".to_owned(),
+                name: Cow::Owned("p".to_owned()),
                 attributes: Vec::new(),
                 self_closing: false,
             },
-            Token::Text("x".to_owned()),
+            Token::Text(Cow::Owned("x".to_owned())),
         ]
     );
 }
@@ -141,22 +202,22 @@ fn raw_text_and_rcdata() {
         tokens,
         vec![
             Token::StartTag {
-                name: "script".to_owned(),
+                name: Cow::Owned("script".to_owned()),
                 attributes: Vec::new(),
                 self_closing: false,
             },
-            Token::Text("if (a < b) {}".to_owned()),
+            Token::Text(Cow::Owned("if (a < b) {}".to_owned())),
             Token::EndTag {
-                name: "script".to_owned(),
+                name: Cow::Owned("script".to_owned()),
             },
             Token::StartTag {
-                name: "title".to_owned(),
+                name: Cow::Owned("title".to_owned()),
                 attributes: Vec::new(),
                 self_closing: false,
             },
-            Token::Text("A & B".to_owned()),
+            Token::Text(Cow::Owned("A & B".to_owned())),
             Token::EndTag {
-                name: "title".to_owned(),
+                name: Cow::Owned("title".to_owned()),
             },
         ]
     );
@@ -168,13 +229,13 @@ fn drops_the_first_textarea_newline() {
         tokenize("<textarea>\nHello</textarea>"),
         vec![
             Token::StartTag {
-                name: "textarea".to_owned(),
+                name: Cow::Owned("textarea".to_owned()),
                 attributes: Vec::new(),
                 self_closing: false,
             },
-            Token::Text("Hello".to_owned()),
+            Token::Text(Cow::Owned("Hello".to_owned())),
             Token::EndTag {
-                name: "textarea".to_owned(),
+                name: Cow::Owned("textarea".to_owned()),
             },
         ]
     );
@@ -185,9 +246,9 @@ fn ends_a_comment_with_the_bang_form() {
     assert_eq!(
         tokenize("FOO<!-- BAR --!>BAZ"),
         vec![
-            Token::Text("FOO".to_owned()),
+            Token::Text(Cow::Owned("FOO".to_owned())),
             Token::Comment(" BAR ".to_owned()),
-            Token::Text("BAZ".to_owned())
+            Token::Text(Cow::Owned("BAZ".to_owned()))
         ]
     );
 }
@@ -220,7 +281,10 @@ fn a_slash_and_a_non_letter_start_a_bogus_comment() {
     // `</` at end of input stays text, and `</>` names no element.
     assert_eq!(
         tokenize("</"),
-        vec![Token::Text("<".to_owned()), Token::Text("/".to_owned())]
+        vec![
+            Token::Text(Cow::Owned("<".to_owned())),
+            Token::Text(Cow::Owned("/".to_owned()))
+        ]
     );
     assert_eq!(tokenize("</>"), vec![]);
 }
@@ -238,16 +302,19 @@ fn ends_an_end_tag_at_the_quote_aware_mark() {
         tokenize("</script foo=\">\" dd>BAR"),
         vec![
             Token::EndTag {
-                name: "script".to_owned(),
+                name: Cow::Owned("script".to_owned()),
             },
-            Token::Text("BAR".to_owned()),
+            Token::Text(Cow::Owned("BAR".to_owned())),
         ]
     );
 }
 
 #[test]
 fn keeps_a_run_of_text_in_one_token() {
-    assert_eq!(tokenize(" --> x"), vec![Token::Text(" --> x".to_owned())]);
+    assert_eq!(
+        tokenize(" --> x"),
+        vec![Token::Text(Cow::Owned(" --> x".to_owned()))]
+    );
 }
 
 #[test]
@@ -255,9 +322,9 @@ fn handles_bogus_markup() {
     assert_eq!(
         tokenize("a < b"),
         vec![
-            Token::Text("a ".to_owned()),
-            Token::Text("<".to_owned()),
-            Token::Text(" b".to_owned())
+            Token::Text(Cow::Owned("a ".to_owned())),
+            Token::Text(Cow::Owned("<".to_owned())),
+            Token::Text(Cow::Owned(" b".to_owned()))
         ]
     );
     assert_eq!(
@@ -267,7 +334,7 @@ fn handles_bogus_markup() {
     assert_eq!(
         tokenize("<br/>"),
         vec![Token::StartTag {
-            name: "br".to_owned(),
+            name: Cow::Owned("br".to_owned()),
             attributes: Vec::new(),
             self_closing: true,
         }]

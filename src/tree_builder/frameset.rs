@@ -11,12 +11,14 @@
 use super::{Mode, TreeBuilder, TreeSink};
 use crate::token::Token;
 
+use crate::token::Attributes;
+
 impl<S: TreeSink> TreeBuilder<'_, S> {
     /// Replaces the body with a frameset, when frames are still allowed.
     ///
     /// A frameset document has no body: the frameset becomes the second child of
     /// `html` and the open element stack holds only `html` and the frameset.
-    pub(super) fn replace_body_with_frameset(&mut self, attributes: Vec<(String, String)>) {
+    pub(super) fn replace_body_with_frameset(&mut self, attributes: Attributes<'_>) {
         if !self.frameset_ok {
             return;
         }
@@ -70,7 +72,7 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
                 name,
                 attributes,
                 self_closing,
-            } => match name.as_str() {
+            } => match name.as_ref() {
                 "html" => {
                     let html = self.ensure_html();
                     self.merge_attributes(html, attributes);
@@ -90,7 +92,7 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
                 }),
                 _ => {}
             },
-            Token::EndTag { name } => match name.as_str() {
+            Token::EndTag { name } => match name.as_ref() {
                 "frameset" => {
                     if self.open.len() > 1 {
                         self.open.pop();
@@ -126,7 +128,7 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
                 name,
                 attributes,
                 self_closing,
-            } => match name.as_str() {
+            } => match name.as_ref() {
                 "html" => {
                     let html = self.ensure_html();
                     self.merge_attributes(html, attributes);
@@ -138,7 +140,7 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
                 }),
                 _ => {}
             },
-            Token::EndTag { name } => match name.as_str() {
+            Token::EndTag { name } => match name.as_ref() {
                 "html" => self.mode = Mode::AfterAfterFrameset,
                 "noframes" => {
                     self.close_element("noframes");
@@ -166,7 +168,7 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
                 name,
                 attributes,
                 self_closing,
-            } => match name.as_str() {
+            } => match name.as_ref() {
                 "html" => {
                     let html = self.ensure_html();
                     self.merge_attributes(html, attributes);

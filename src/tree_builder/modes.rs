@@ -3,9 +3,11 @@
 //! The handlers keep the implied `html`, `head` and `body` elements correct and
 //! move to the next mode when the token does not belong to the current one.
 
+use std::borrow::Cow;
+
 use super::rules::{doctype_is_quirks, is_head_content, is_whitespace, split_leading_whitespace};
 use super::{Mode, TreeBuilder, TreeSink};
-use crate::token::Token;
+use crate::token::{Attributes, Token};
 
 impl<S: TreeSink> TreeBuilder<'_, S> {
     pub(super) fn process_before_head(&mut self, token: Token) {
@@ -59,13 +61,13 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
                     return;
                 }
                 self.enter_body();
-                self.process(Token::Text(rest.to_owned()));
+                self.process(Token::Text(Cow::Owned(rest.to_owned())));
             }
             Token::StartTag {
                 name,
                 attributes,
                 self_closing,
-            } => match name.as_str() {
+            } => match name.as_ref() {
                 "html" => {
                     let html = self.ensure_html();
                     self.merge_attributes(html, attributes);
@@ -90,7 +92,7 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
                 name if is_head_content(name) => {
                     self.open_head();
                     self.process(Token::StartTag {
-                        name: name.to_owned(),
+                        name: Cow::Owned(name.to_owned()),
                         attributes,
                         self_closing: false,
                     });
@@ -116,7 +118,7 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
                     });
                 }
             },
-            Token::EndTag { name } => match name.as_str() {
+            Token::EndTag { name } => match name.as_ref() {
                 "head" => {
                     self.ensure_html();
                     self.ensure_head();
@@ -153,7 +155,7 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
                     self.append_text(leading);
                 }
                 self.leave_head();
-                self.process(Token::Text(rest.to_owned()));
+                self.process(Token::Text(Cow::Owned(rest.to_owned())));
             }
             Token::Comment(text) => {
                 let comment = self.sink.create_comment(&text);
@@ -168,7 +170,7 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
                 name,
                 attributes,
                 self_closing,
-            } => match name.as_str() {
+            } => match name.as_ref() {
                 "html" => {
                     let html = self.ensure_html();
                     self.merge_attributes(html, attributes);
@@ -209,7 +211,7 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
                     });
                 }
             },
-            Token::EndTag { name } => match name.as_str() {
+            Token::EndTag { name } => match name.as_ref() {
                 "head" => self.leave_head(),
                 "template" => self.end_template(),
                 "title" | "style" | "script" | "noframes" => {
@@ -258,7 +260,7 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
                     self.append_text(leading);
                 }
                 self.leave_noscript();
-                self.process(Token::Text(rest.to_owned()));
+                self.process(Token::Text(Cow::Owned(rest.to_owned())));
             }
             Token::Comment(text) => {
                 let comment = self.sink.create_comment(&text);
@@ -273,7 +275,7 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
                 name,
                 attributes,
                 self_closing,
-            } => match name.as_str() {
+            } => match name.as_ref() {
                 "html" => {
                     let html = self.ensure_html();
                     self.merge_attributes(html, attributes);
@@ -295,7 +297,7 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
                     });
                 }
             },
-            Token::EndTag { name } => match name.as_str() {
+            Token::EndTag { name } => match name.as_ref() {
                 "noscript" => self.leave_noscript(),
                 "br" => {
                     self.leave_noscript();
@@ -325,7 +327,7 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
                     return;
                 }
                 self.enter_body();
-                self.process(Token::Text(rest.to_owned()));
+                self.process(Token::Text(Cow::Owned(rest.to_owned())));
             }
             Token::Comment(text) => {
                 let comment = self.sink.create_comment(&text);
@@ -340,7 +342,7 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
                 name,
                 attributes,
                 self_closing,
-            } => match name.as_str() {
+            } => match name.as_ref() {
                 "html" => {
                     let html = self.ensure_html();
                     self.merge_attributes(html, attributes);
@@ -356,9 +358,11 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
                 }
                 "head" => {}
                 // Head content that follows `</head>` goes back into the head.
-                "template" => self.restart_head_content(name, attributes, self_closing),
+                "template" => {
+                    self.restart_head_content(Cow::Borrowed("template"), attributes, self_closing)
+                }
                 name if is_after_head_content(name) => {
-                    self.restart_head_content(name.to_owned(), attributes, self_closing)
+                    self.restart_head_content(Cow::Owned(name.to_owned()), attributes, self_closing)
                 }
                 _ => {
                     self.enter_body();
@@ -369,7 +373,7 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
                     });
                 }
             },
-            Token::EndTag { name } => match name.as_str() {
+            Token::EndTag { name } => match name.as_ref() {
                 "body" | "html" | "br" => {
                     self.enter_body();
                     self.process(Token::EndTag { name });
@@ -387,8 +391,8 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
     /// head until its end tag closes it.
     fn restart_head_content(
         &mut self,
-        name: String,
-        attributes: Vec<(String, String)>,
+        name: Cow<'static, str>,
+        attributes: Attributes<'_>,
         self_closing: bool,
     ) {
         let html = self.ensure_html();

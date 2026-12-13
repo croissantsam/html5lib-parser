@@ -18,7 +18,11 @@ struct Attribute {
 
 impl Attribute {
     fn matches(&self, prefix: Option<&str>, name: &str) -> bool {
-        self.name.eq_ignore_ascii_case(name) && self.prefix.as_deref() == prefix
+        // An HTML attribute name is almost always already lowercase, so one
+        // compare of the bytes answers it; the fold is the slow path.
+        let same_name =
+            self.name.as_bytes() == name.as_bytes() || self.name.eq_ignore_ascii_case(name);
+        same_name && self.prefix.as_deref() == prefix
     }
 }
 
@@ -242,17 +246,17 @@ impl TreeSink for Tree {
         name: &str,
         value: &str,
     ) -> bool {
+        let attribute = Attribute {
+            prefix: prefix.map(Into::into),
+            name: name.into(),
+            value: value.into(),
+        };
         let Some(Node {
             data: Data::Element(element),
             ..
         }) = self.node_mut(node)
         else {
             return false;
-        };
-        let attribute = Attribute {
-            prefix: prefix.map(Into::into),
-            name: name.into(),
-            value: value.into(),
         };
         let attributes = element.attributes.get_or_insert_with(|| Vec::new().into());
         match attributes
@@ -261,7 +265,8 @@ impl TreeSink for Tree {
         {
             Some(existing) => *existing = attribute,
             None => {
-                let mut owned: Vec<Attribute> = attributes.to_vec();
+                let mut owned: Vec<Attribute> = Vec::with_capacity(attributes.len() + 1);
+                owned.extend_from_slice(attributes);
                 owned.push(attribute);
                 *attributes = owned.into_boxed_slice();
             }
@@ -294,16 +299,26 @@ impl TreeSink for Tree {
     }
 
     fn attribute(&self, node: Self::Node, name: &str) -> Option<&str> {
-        match self.node(node).map(|node| &node.data) {
-            Some(Data::Element(element)) => element
-                .attributes
-                .as_deref()
-                .unwrap_or_default()
-                .iter()
-                .find(|attribute| attribute.name.eq_ignore_ascii_case(name))
-                .map(|attribute| attribute.value.as_ref()),
-            _ => None,
+        let Some(Node {
+            data: Data::Element(element),
+            ..
+        }) = self.node(node)
+        else {
+            return None;
+        };
+        let attributes = element.attributes.as_deref().unwrap_or_default();
+        // A page asks for a name it spells the same way, so the compare of the
+        // bytes answers it and the fold is the fallback.
+        if let Some(exact) = attributes
+            .iter()
+            .find(|attribute| attribute.name.as_bytes() == name.as_bytes())
+        {
+            return Some(&exact.value);
         }
+        attributes
+            .iter()
+            .find(|attribute| attribute.name.eq_ignore_ascii_case(name))
+            .map(|attribute| attribute.value.as_ref())
     }
 
     fn attributes(&self, node: Self::Node) -> Vec<(Option<&str>, &str, &str)> {

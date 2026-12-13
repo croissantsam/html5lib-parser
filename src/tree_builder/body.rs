@@ -12,24 +12,47 @@ use super::foreign::{
 use super::rules::{
     closes_paragraph, is_block_start, is_formatting, is_heading, is_void, is_whitespace,
 };
+use std::borrow::Cow;
+
 use super::TreeSink;
 use super::{Mode, TreeBuilder};
 use crate::sink::Namespace;
-use crate::token::Token;
+use crate::token::{Attributes, Token};
+
+/// Returns `text` without the NUL characters that body text drops.
+fn without_nul(text: Cow<'_, str>) -> Cow<'_, str> {
+    if !text.contains('\0') {
+        return text;
+    }
+    Cow::Owned(text.replace('\0', ""))
+}
+
+/// Returns `text` without one newline at its start.
+fn strip_leading_newline(text: Cow<'_, str>) -> Cow<'_, str> {
+    match text {
+        Cow::Borrowed(text) => Cow::Borrowed(text.strip_prefix('\n').unwrap_or(text)),
+        Cow::Owned(mut text) => {
+            if text.starts_with('\n') {
+                text.remove(0);
+            }
+            Cow::Owned(text)
+        }
+    }
+}
 
 impl<S: TreeSink> TreeBuilder<'_, S> {
-    pub(super) fn process_in_body(&mut self, token: Token) {
+    pub(super) fn process_in_body(&mut self, token: Token<'_>) {
         match token {
             Token::Text(text) => {
                 // A NUL in body text is a parse error, and its token is dropped.
-                let mut text = text.replace('\0', "");
+                let text = without_nul(text);
                 // A `pre` or `listing` element drops one newline that directly
                 // starts its content.
-                if self.drops_leading_newline() {
-                    if let Some(rest) = text.strip_prefix('\n') {
-                        text = rest.to_owned();
-                    }
-                }
+                let text = if self.drops_leading_newline() {
+                    strip_leading_newline(text)
+                } else {
+                    text
+                };
                 if text.is_empty() {
                     return;
                 }
@@ -65,7 +88,7 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
     /// Returns `None` when the token belongs to the foreign content or is
     /// dropped, and the token again when it leaves the foreign content: a
     /// breakout start tag, `</p>` or `</br>`.
-    pub(super) fn foreign_token(&mut self, token: Token) -> Option<Token> {
+    pub(super) fn foreign_token<'t>(&mut self, token: Token<'t>) -> Option<Token<'t>> {
         // A document holds one doctype, so a later doctype token is dropped.
         // The initial mode creates the implied `html` lazily, so it cannot use
         // that element to tell the first doctype from a later one.
@@ -82,7 +105,7 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
                     if self.current_namespace() == Namespace::Html {
                         Token::Comment(format!("[CDATA[{data}]]"))
                     } else {
-                        Token::Text(data.to_owned())
+                        Token::Text(Cow::Owned(data.to_owned()))
                     }
                 }
                 None => Token::Comment(text),
@@ -103,7 +126,11 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
                 {
                     self.frameset_ok = false;
                 }
-                let text = text.replace('\0', "\u{fffd}");
+                let text = if text.contains('\0') {
+                    Cow::Owned(text.replace('\0', "\u{fffd}"))
+                } else {
+                    text
+                };
                 if !text.is_empty() {
                     self.append_text(&text);
                 }
@@ -134,7 +161,7 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
                     None
                 }
             }
-            Token::EndTag { name } if matches!(name.as_str(), "p" | "br") => {
+            Token::EndTag { name } if matches!(name.as_ref(), "p" | "br") => {
                 self.pop_foreign();
                 Some(Token::EndTag { name })
             }
@@ -151,7 +178,7 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
     /// The walk pops the element that the tag names. When it reaches an HTML
     /// element first, the HTML rules of the current mode take the token, so a
     /// special element above the target ignores it.
-    fn foreign_end_tag(&mut self, name: &str) -> Option<Token> {
+    fn foreign_end_tag(&mut self, name: &str) -> Option<Token<'static>> {
         let mut index = self.open.len();
         while index > 1 {
             let node = self.open[index - 1];
@@ -168,7 +195,7 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
             // HTML: then the body rules close it.
             if self.element_name(self.open[index - 1]).is_some() {
                 return Some(Token::EndTag {
-                    name: name.to_owned(),
+                    name: Cow::Owned(name.to_owned()),
                 });
             }
         }
@@ -199,7 +226,7 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
     pub(super) fn start_in_body(
         &mut self,
         name: &str,
-        attributes: Vec<(String, String)>,
+        attributes: Attributes<'_>,
         self_closing: bool,
     ) {
         // `image` is a parse error for a void `img`, so its token becomes `img`.
@@ -300,7 +327,7 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
                 | "title"
         ) {
             self.process_in_head(Token::StartTag {
-                name: name.to_owned(),
+                name: Cow::Owned(name.to_owned()),
                 attributes,
                 self_closing,
             });
@@ -436,7 +463,7 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
         &mut self,
         namespace: Namespace,
         name: &str,
-        attributes: Vec<(String, String)>,
+        attributes: Attributes<'_>,
         self_closing: bool,
     ) {
         let name = if namespace == Namespace::Svg {
@@ -446,7 +473,7 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
         };
         let element = self.sink.create_element(namespace, name);
         for (key, value) in attributes {
-            let key = adjusted_attribute(namespace, &key);
+            let key = adjusted_attribute(namespace, key.as_ref());
             let applied = match foreign_attribute(key) {
                 Some((prefix, local)) => {
                     self.sink
@@ -468,7 +495,7 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
     ///
     /// A second `a` closes the first one, and a nested `nobr` closes the outer
     /// one, as the specification requires.
-    fn start_formatting(&mut self, name: &str, attributes: Vec<(String, String)>) {
+    fn start_formatting(&mut self, name: &str, attributes: Attributes<'_>) {
         if name == "a" {
             if let Some(existing) = self.last_formatting_element("a") {
                 self.adoption_agency("a");

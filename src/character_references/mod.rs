@@ -14,7 +14,9 @@ use table::NAMED;
 const MAX_NAME: usize = 32;
 
 /// Replaces character references in text with characters.
-pub(crate) fn decode_character_references(value: &str) -> String {
+///
+/// A text with no `&` comes back borrowed, so the caller copies nothing.
+pub(crate) fn decode_character_references(value: &str) -> Cow<'_, str> {
     decode(value, false)
 }
 
@@ -22,13 +24,13 @@ pub(crate) fn decode_character_references(value: &str) -> String {
 ///
 /// A legacy reference that has no semicolon stays literal when it is followed by
 /// an ASCII letter, digit or `=`, as the specification requires.
-pub(crate) fn decode_attribute_references(value: &str) -> String {
+pub(crate) fn decode_attribute_references(value: &str) -> Cow<'_, str> {
     decode(value, true)
 }
 
-fn decode(value: &str, in_attribute: bool) -> String {
+fn decode(value: &str, in_attribute: bool) -> Cow<'_, str> {
     if !value.contains('&') {
-        return value.to_owned();
+        return Cow::Borrowed(value);
     }
     let mut output = String::with_capacity(value.len());
     let mut rest = value;
@@ -47,7 +49,7 @@ fn decode(value: &str, in_attribute: bool) -> String {
         }
     }
     output.push_str(rest);
-    output
+    Cow::Owned(output)
 }
 
 /// Decodes one reference after its `&`, with the number of bytes it used.

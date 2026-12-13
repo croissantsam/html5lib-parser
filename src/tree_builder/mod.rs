@@ -20,8 +20,10 @@ mod select;
 mod table;
 mod template;
 
+use std::borrow::Cow;
+
 use crate::sink::{Namespace, TreeSink};
-use crate::token::Token;
+use crate::token::{Attributes, Token};
 use crate::tokenizer::Tokenizer;
 use formatting::ActiveFormatting;
 pub use fragment::parse_fragment_into;
@@ -305,7 +307,7 @@ impl<'a, S: TreeSink> TreeBuilder<'a, S> {
                 // A foreign element does not pick an insertion mode.
                 continue;
             };
-            self.mode = match name.as_str() {
+            self.mode = match name.as_ref() {
                 "td" | "th" if !last => Mode::InCell,
                 "tr" => Mode::InRow,
                 "tbody" | "thead" | "tfoot" => Mode::InTableBody,
@@ -547,7 +549,7 @@ impl<'a, S: TreeSink> TreeBuilder<'a, S> {
             let Some(name) = self.element_name(top).map(str::to_owned) else {
                 break;
             };
-            if !rules::is_implied_end(&name) || except == Some(name.as_str()) {
+            if !rules::is_implied_end(&name) || except == Some(name.as_ref()) {
                 break;
             }
             self.open.pop();
@@ -555,21 +557,21 @@ impl<'a, S: TreeSink> TreeBuilder<'a, S> {
     }
 
     /// Copies the name and attributes of `node` for a replacement element.
-    fn attributes_of(&self, node: S::Node) -> Vec<(String, String)> {
+    fn attributes_of(&self, node: S::Node) -> Attributes<'static> {
         self.sink
             .attributes(node)
             .into_iter()
-            .map(|(_, name, value)| (name.to_owned(), value.to_owned()))
+            .map(|(_, name, value)| (Cow::Owned(name.to_owned()), Cow::Owned(value.to_owned())))
             .collect()
     }
 
-    fn create_element(&mut self, name: &str, attributes: Vec<(String, String)>) -> S::Node {
+    fn create_element(&mut self, name: &str, attributes: Attributes<'_>) -> S::Node {
         let element = self.sink.create_element(Namespace::Html, name);
         self.apply_attributes(element, attributes);
         element
     }
 
-    fn apply_attributes(&mut self, node: S::Node, attributes: Vec<(String, String)>) {
+    fn apply_attributes(&mut self, node: S::Node, attributes: Attributes<'_>) {
         for (name, value) in attributes {
             assert!(
                 self.sink.set_attribute(node, None, &name, &value),
@@ -583,7 +585,7 @@ impl<'a, S: TreeSink> TreeBuilder<'a, S> {
     /// The tree construction rules add an attribute only when the element has
     /// no attribute with that name, so the first value wins and a later value
     /// for the same name is ignored.
-    fn merge_attributes(&mut self, node: S::Node, attributes: Vec<(String, String)>) {
+    fn merge_attributes(&mut self, node: S::Node, attributes: Attributes<'_>) {
         for (name, value) in attributes {
             if self.sink.attribute(node, &name).is_some() {
                 continue;
@@ -595,7 +597,7 @@ impl<'a, S: TreeSink> TreeBuilder<'a, S> {
         }
     }
 
-    fn append_element(&mut self, name: &str, attributes: Vec<(String, String)>) -> S::Node {
+    fn append_element(&mut self, name: &str, attributes: Attributes<'_>) -> S::Node {
         let element = self.create_element(name, attributes);
         self.attach_open(element);
         self.open.push(element);

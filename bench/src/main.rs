@@ -39,8 +39,46 @@ struct CountingAllocator;
 
 static CURRENT: AtomicUsize = AtomicUsize::new(0);
 static PEAK: AtomicUsize = AtomicUsize::new(0);
+static ALLOCATIONS: AtomicUsize = AtomicUsize::new(0);
+
+/// Set when any trace point is active.
+static TRACE_ON: AtomicUsize = AtomicUsize::new(0);
+
+/// Set while a trace is taken, so the trace of a trace does not recurse.
+static TRACING: AtomicUsize = AtomicUsize::new(0);
+
+/// The allocation numbers to trace, from `BENCH_ALLOC_TRACE`. Zero is off.
+static TRACE_POINTS: [AtomicUsize; 64] = [const { AtomicUsize::new(0) }; 64];
+
+/// Whether each trace point has fired.
+static TRACED: [AtomicUsize; 64] = [const { AtomicUsize::new(0) }; 64];
+
+/// Whether a trace point is set, so the normal path is one relaxed load.
+fn trace_wanted() -> bool {
+    TRACE_ON.load(Ordering::Relaxed) != 0
+}
+
+/// Takes a backtrace when the allocation count reaches one of the trace points.
+fn trace_allocation(count: usize, size: usize) {
+    for (point, traced) in TRACE_POINTS.iter().zip(&TRACED) {
+        let at = point.load(Ordering::Relaxed);
+        if at == count && traced.swap(1, Ordering::Relaxed) == 0 {
+            if TRACING.swap(1, Ordering::Relaxed) != 0 {
+                return;
+            }
+            eprintln!("--- allocation {count} of {size} bytes ---");
+            let trace = std::backtrace::Backtrace::force_capture();
+            eprintln!("{trace}");
+            TRACING.store(0, Ordering::Relaxed);
+        }
+    }
+}
 
 fn count_allocation(size: usize) {
+    let count = ALLOCATIONS.fetch_add(1, Ordering::Relaxed) + 1;
+    if trace_wanted() {
+        trace_allocation(count, size);
+    }
     let current = CURRENT.fetch_add(size, Ordering::Relaxed) + size;
     PEAK.fetch_max(current, Ordering::Relaxed);
 }
@@ -109,16 +147,18 @@ fn measure(workload: &Workload, mut parse: impl FnMut(&str)) -> Speed {
     let first = start.elapsed().as_secs_f64().max(1e-6);
     let iterations = (RUN_SECONDS / first).ceil().max(1.0) as usize;
 
-    let start = Instant::now();
+    // The machine changes its clock speed while a run goes on, so the fastest
+    // pass is the one least disturbed: report it, not the mean of all of them.
+    let mut seconds = f64::MAX;
     for _ in 0..iterations {
+        let start = Instant::now();
         for input in &workload.inputs {
             parse(black_box(input.as_str()));
         }
+        seconds = seconds.min(start.elapsed().as_secs_f64());
     }
-    let elapsed = start.elapsed();
-    let seconds = elapsed.as_secs_f64().max(1e-6);
-    let inputs = (workload.inputs.len() as f64) * (iterations as f64);
-    let bytes = (workload.bytes() as f64) * (iterations as f64);
+    let inputs = workload.inputs.len() as f64;
+    let bytes = workload.bytes() as f64;
     Speed {
         megabytes_per_second: bytes / seconds / 1_000_000.0,
         micros_per_input: seconds / inputs * 1e6,
@@ -481,6 +521,53 @@ fn report_tree_cost(workload: &Workload) {
 ///
 /// `BENCH_CORPUS` wins. Otherwise the checkout of the engine project, which
 /// keeps WPT below `tests/wpt/dom`, is tried.
+/// Reports how many allocations one parse of each input makes, for each parser.
+///
+/// The count is of allocator calls, so a `String` that grows counts twice: the
+/// number says how much the parse asks of the allocator, not how much memory it
+/// keeps.
+fn report_allocations(workloads: &[Workload]) {
+    println!("## Allocations per input");
+    println!();
+    println!("| Workload | html5lib-parser | html5ever + rcdom | scraper |");
+    println!("|---|---:|---:|---:|");
+    for workload in workloads {
+        let ours = allocations_per_input(workload, |input| {
+            let tree = parse_into(Tree::new(), input, ParseOptions::default());
+            black_box(&tree);
+        });
+        let html5ever = allocations_per_input(workload, |input| {
+            let dom = parse_document(RcDom::default(), ParseOpts::default())
+                .from_utf8()
+                .read_from(&mut input.as_bytes())
+                .expect("in-memory HTML is UTF-8");
+            black_box(&dom);
+        });
+        let scraper = allocations_per_input(workload, |input| {
+            let document = scraper::Html::parse_document(input);
+            black_box(&document);
+        });
+        println!(
+            "| {} | {ours:.1} | {html5ever:.1} | {scraper:.1} |",
+            workload.name
+        );
+    }
+}
+
+/// Returns the mean allocator calls one `parse` makes over the inputs of
+/// `workload`, measured on the second pass so the first one warms the caches.
+fn allocations_per_input(workload: &Workload, mut parse: impl FnMut(&str)) -> f64 {
+    for input in &workload.inputs {
+        parse(black_box(input.as_str()));
+    }
+    let before = ALLOCATIONS.load(Ordering::Relaxed);
+    for input in &workload.inputs {
+        parse(black_box(input.as_str()));
+    }
+    let after = ALLOCATIONS.load(Ordering::Relaxed);
+    (after - before) as f64 / workload.inputs.len() as f64
+}
+
 fn corpus_directory() -> PathBuf {
     if let Some(directory) = std::env::var_os("BENCH_CORPUS") {
         return PathBuf::from(directory);
@@ -542,10 +629,22 @@ fn main() {
         },
     ];
 
+    if let Ok(points) = std::env::var("BENCH_ALLOC_TRACE") {
+        for (point, text) in TRACE_POINTS.iter().zip(points.split(',')) {
+            if let Ok(number) = text.trim().parse::<usize>() {
+                point.store(number, Ordering::Relaxed);
+                TRACE_ON.store(1, Ordering::Relaxed);
+            }
+        }
+    }
     let only = std::env::args().nth(1);
     if only.as_deref() == Some("tree") {
         // The first workload is the WPT suite; the tree report is about it.
         report_tree_cost(&workloads[0]);
+        return;
+    }
+    if only.as_deref() == Some("allocs") {
+        report_allocations(&workloads);
         return;
     }
     if only.as_deref() == Some("mem") {

@@ -3,6 +3,8 @@
 //! The tokenizer lowercases every tag name. These tables give back the names
 //! and attributes that SVG and MathML keep in their own case.
 
+use std::borrow::Cow;
+
 use crate::sink::Namespace;
 
 /// Returns the SVG name for a lowercase start tag name.
@@ -53,7 +55,7 @@ pub(super) fn svg_name(name: &str) -> &str {
 ///
 /// These names belong to HTML, so the parser closes the foreign elements and
 /// handles the tag in the body mode instead.
-pub(super) fn is_breakout(name: &str, attributes: &[(String, String)]) -> bool {
+pub(super) fn is_breakout(name: &str, attributes: &[(Cow<'_, str>, Cow<'_, str>)]) -> bool {
     if matches!(
         name,
         "b" | "big"
