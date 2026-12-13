@@ -1,7 +1,11 @@
 name: CI
 
+# Branches only: a release tag must not start these checks again, because the
+# release of a commit creates a tag of its own.
 on:
   push:
+    branches:
+      - "**"
   pull_request:
 
 env:
@@ -25,3 +29,31 @@ jobs:
         run: cargo test
       - name: Lints of the benchmark
         run: cd bench && cargo fmt -- --check && cargo clippy -- -D warnings
+
+  build-release:
+    name: Release of this commit
+    # Every commit that lands on main gets a release, once the cases pass.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: rust
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build the package
+        run: cargo package --no-verify
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The tag names the commit, so two commits never share a release. The
+          # release is a prerelease, so `Latest` stays on the version tags.
+          tag="build-${GITHUB_SHA::7}"
+          gh release create "$tag" target/package/*.crate \
+            --target "$GITHUB_SHA" \
+            --title "Build ${GITHUB_SHA::7}" \
+            --generate-notes \
+            --prerelease ||
+            gh release upload "$tag" target/package/*.crate --clobber
