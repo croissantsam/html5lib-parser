@@ -27,10 +27,11 @@ build, and it is not published.
 | `html5lib-parser` | The crate of this repository, into the bench tree |
 | `html5ever + rcdom` | Servo's parser, into its reference tree |
 | `scraper` | A popular parser, built on `html5ever` with its own tree |
-| `html5gum` | A tokenizer only: no tree, so it is a reference, not a rival |
 
-Versions: `html5ever` 0.40.1, `markup5ever_rcdom` 0.40.1, `scraper` 0.29.0,
-`html5gum` 0.9.2.
+Versions: `html5ever` 0.40.1, `markup5ever_rcdom` 0.40.1, `scraper` 0.29.0.
+
+Every parser here builds a tree, so every row does the same job and the columns
+compare the same work.
 
 ## The tree the crate parses into
 
@@ -92,15 +93,15 @@ measures the parser on the cases the project runs for conformance.
 
 Apple M4, rustc 1.97.1, 2026-12-13. MB/s, higher is better.
 
-| Workload | html5lib-parser | html5ever + rcdom | scraper | html5gum (tokens) |
-|---|---:|---:|---:|---:|
-| WPT cases, MB/s | **64.4** | 29.6 | 31.1 | 87.2 |
-| WPT cases, us per case | **0.62** | 1.34 | 1.27 | 0.45 |
-| WPT dom corpus | **373.1** | 179.5 | 187.6 | 306.7 |
-| article | **96.6** | 60.4 | 72.4 | 121.7 |
-| adoption agency | **69.1** | 34.4 | 41.7 | 82.0 |
-| table | **92.5** | 54.8 | 64.7 | 109.2 |
-| nested (depth 500) | **21.4** | 14.7 | 15.4 | 104.7 |
+| Workload | html5lib-parser | html5ever + rcdom | scraper |
+|---|---:|---:|---:|
+| WPT cases, MB/s | **64.5** | 29.4 | 31.2 |
+| WPT cases, us per case | **0.61** | 1.35 | 1.27 |
+| WPT dom corpus | **378.3** | 178.8 | 186.6 |
+| article | **97.4** | 60.1 | 73.5 |
+| adoption agency | **68.6** | 35.0 | 42.3 |
+| table | **92.1** | 56.5 | 65.7 |
+| nested (depth 500) | **21.5** | 14.7 | 15.2 |
 
 What the numbers say:
 
@@ -112,9 +113,6 @@ What the numbers say:
   deep nesting 1.5 times faster than `html5ever`.
 - On an article-shaped page it is 1.6 times faster than `html5ever` and 1.3
   times faster than `scraper`.
-- `html5gum` tokenizes 1.3 times faster than this parser parses an article, and
-  1.4 times faster on the cases, but it builds no tree: the tree building is
-  still most of the work. On the corpus it is slower than the full parse.
 
 ## Memory
 
@@ -250,7 +248,6 @@ decoding. Four changes took that share down:
 
 - `scraper` and `html5ever` build different trees, so part of the difference is
   the tree, not the tokenizer or the tree construction rules.
-- `html5gum` only tokenizes. It is here to show the cost of tree building.
 - Memory is the allocator's view: it sees the bytes the program asks for, not
   the `malloc` header that macOS adds.
 - No network, no CSS, no script: only the parse of one string.

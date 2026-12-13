@@ -27,22 +27,19 @@ arena, or the document of a browser engine.
 
 ## Performance
 
-The parser is benchmarked against `html5ever`, `scraper` and `html5gum` on the
-same input, in `bench/` of the repository. On one Apple M4 machine, a release
-build, it is the fastest of the parsers that build a tree on every input, and it
-keeps the least memory:
+The parser is benchmarked against `html5ever` and `scraper` on the same input,
+in `bench/` of the repository. Every parser there builds a tree, so every row
+does the same job. On one Apple M4 machine, a release build, this parser is the
+fastest on every input, and it keeps the least memory:
 
 | Input | Throughput | vs `html5ever` | vs `scraper` | Kept memory | vs `html5ever` |
 |---|---:|---:|---:|---:|---:|
-| 1,973 WPT cases | 0.62 us a case | 2.1x faster | 2.1x faster | 1637 KiB for the suite | 38% less |
-| 200 real pages | 373 MB/s | 2.1x faster | 2.0x faster | — | — |
+| 1,973 WPT cases | 0.61 us a case | 2.2x faster | 2.1x faster | 1637 KiB for the suite | 38% less |
+| 200 real pages | 378 MB/s | 2.1x faster | 2.0x faster | — | — |
 | article page, 67 KiB | 97 MB/s | 1.6x faster | 1.3x faster | 718 KiB | 44% less |
-| misnested formatting | 69 MB/s | 2.0x faster | 1.7x faster | 1293 KiB | 28% less |
-| table, 319 KiB | 92 MB/s | 1.7x faster | 1.4x faster | 5179 KiB | 20% less |
+| misnested formatting | 69 MB/s | 2.0x faster | 1.6x faster | 1293 KiB | 28% less |
+| table, 319 KiB | 92 MB/s | 1.6x faster | 1.4x faster | 5179 KiB | 20% less |
 | 500 levels of nesting | 21 MB/s | 1.5x faster | 1.4x faster | 167 KiB | 32% less |
-
-`html5gum` tokenizes faster than this parser parses, but it builds no tree: it
-is the measure of the tokenizer alone, not a rival.
 
 The benchmark parses into a tree of its own (`bench/src/tree.rs`), a vector of
 72-byte nodes with names shared through a table of the thread and children in a

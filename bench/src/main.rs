@@ -200,23 +200,6 @@ fn benchmark(workload: &Workload) -> Vec<Row> {
             }),
         });
     }
-    // html5gum is a tokenizer only: it builds no tree, so it is a reference and
-    // not a like-for-like competitor.
-    if keep("html5gum (tokens)") {
-        rows.push(Row {
-            parser: "html5gum (tokens)",
-            speed: measure(workload, |input| {
-                let tokenizer = html5gum::Tokenizer::new(input);
-                let mut count = 0_usize;
-                for token in tokenizer {
-                    if token.is_ok() {
-                        count += 1;
-                    }
-                }
-                black_box(count);
-            }),
-        });
-    }
 
     rows
 }
@@ -601,7 +584,6 @@ fn main() {
          best effort on a quiet machine."
     );
     println!("Throughput is megabytes of input text per second. Higher is better.");
-    println!("`html5gum` is a tokenizer only: it builds no tree.");
 
     let workloads = [
         Workload {
