@@ -40,6 +40,35 @@ jobs:
       - name: Check the package
         run: cargo publish --dry-run
 
+  github-release:
+    name: GitHub release with the package
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # The release writes to the repository: this job alone may do so.
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build the package
+        run: cargo package --no-verify
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # A version with a dash, such as v0.2.0-rc.1, is a prerelease.
+          extra=""
+          case "$GITHUB_REF_NAME" in
+            *-*) extra="--prerelease" ;;
+          esac
+          # A second run of the same tag uploads over the first release.
+          gh release create "$GITHUB_REF_NAME" target/package/*.crate \
+            --title "$GITHUB_REF_NAME" \
+            --generate-notes \
+            $extra ||
+            gh release upload "$GITHUB_REF_NAME" target/package/*.crate --clobber
+
   publish:
     name: Publish to crates.io
     needs: verify

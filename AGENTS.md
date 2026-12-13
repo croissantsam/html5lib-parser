@@ -316,6 +316,13 @@ The tag is `v` and the version of `Cargo.toml`, such as `v0.1.0`. The release
 workflow stops when the tag and the version differ, so a version bump comes
 before the tag.
 
+A tag also creates a GitHub release. The job `github-release` runs after the
+checks, packs the crate with `cargo package`, attaches the `.crate` file and
+writes the notes from the commits. It needs no secret: it uses the repository
+token, and it is the only job with `contents: write`. A version with a dash,
+such as `v0.2.0-rc.1`, is marked as a prerelease. A second run of the same tag
+uploads over the release instead of failing.
+
 A published version never changes. To ship a fix, raise `version` in
 `Cargo.toml` and publish again, and keep the public API of this crate stable
 between releases.

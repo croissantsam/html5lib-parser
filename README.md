@@ -133,6 +133,16 @@ drops that operation, because HTML parsing is error tolerant.
 The crate has its own `Namespace` (`Html`, `Svg`, `MathMl`), so it does not
 depend on your node types. Convert it in your sink.
 
+## Releases
+
+A version tag, such as `v0.1.0`, runs `.github/workflows/release.yml`. The
+workflow checks that the tag matches `version` in `Cargo.toml`, runs the lints
+and the 1,973 parser cases, publishes the crate to crates.io, and creates a
+GitHub release with the packaged `.crate` file and notes from the commits. A
+version with a dash, such as `v0.2.0-rc.1`, is a prerelease. The GitHub release
+needs no token of its own: the workflow uses the repository token, and only that
+job has `contents: write`.
+
 ## License
 
 MIT. See [LICENSE](LICENSE).
