@@ -56,11 +56,20 @@ the parser and a tree of this size, not a particular engine.
 
 ## Workloads
 
+The first two workloads come from the Web Platform Tests, so the benchmark
+measures the parser on the cases the project runs for conformance.
+
+- **WPT tree construction cases**: all 1,973 `#data` inputs of the html5lib tree
+  construction suite in `tests/tree-construction`, the same cases `cargo test`
+  runs. Each input is small (76 KiB for the suite), so read the `us/input`
+  column more than the MB/s one. A fragment case is parsed as a document here:
+  the context element changes the tree, not the work, and every parser gets the
+  same text. The suite memory table below parses all of them and keeps every
+  tree alive.
 - **WPT dom corpus**: 200 real `.html` files from a WPT checkout, parsed one by
-  one. Small files, mostly documents with little markup. `BENCH_CORPUS` points
-  at another directory of `.html` files; without it the bench looks for the
-  checkout of the engine project next to this one, and skips the workload when
-  it finds none.
+  one. `BENCH_CORPUS` points at another directory of `.html` files; without it
+  the bench looks for the checkout of the engine project next to this one, and
+  skips the workload when it finds none.
 - **article**: a generated page with sections, text, links, inline formatting
   and lists, 67.6 KiB.
 - **adoption agency**: 2,000 misnested `<b><i><u><s>` runs, 62.5 KiB. Every
@@ -75,23 +84,27 @@ Apple M4, rustc 1.97.1, 2026-12-13. MB/s, higher is better.
 
 | Workload | html5lib-parser | html5ever + rcdom | scraper | html5gum (tokens) |
 |---|---:|---:|---:|---:|
-| WPT dom corpus | **267.9** | 171.6 | 164.2 | 291.5 |
-| article | 62.5 | 59.0 | **69.9** | 111.1 |
-| adoption agency | **45.8** | 34.2 | 40.2 | 78.6 |
-| table | 58.8 | 54.8 | **60.2** | 103.3 |
-| nested (depth 500) | **19.1** | 13.9 | 14.2 | 97.4 |
+| WPT cases, MB/s | **46.4** | 28.7 | 29.1 | 88.1 |
+| WPT cases, us per case | **0.86** | 1.38 | 1.36 | 0.45 |
+| WPT dom corpus | **272.3** | 173.2 | 175.8 | 300.5 |
+| article | 61.9 | 58.9 | **69.0** | 117.8 |
+| adoption agency | **46.4** | 34.3 | 39.4 | 84.6 |
+| table | 61.4 | 54.4 | 60.1 | 107.3 |
+| nested (depth 500) | **18.8** | 13.3 | 13.7 | 104.6 |
 
 What the numbers say:
 
-- On small real documents the parser is 1.6 times faster than the two other
-  parsers that build a tree.
-- On misnested formatting it is 1.3 times faster, on a table 1.1 times faster
-  and on deep nesting 1.4 times faster than `html5ever`.
-- On an article-shaped page it is 6 percent ahead of `html5ever`, and `scraper`
-  stays 12 percent ahead. `html5gum` shows that most of that time is
-  tokenizing, not tree building: `scraper` uses the same `html5ever` tokenizer.
-- `html5gum` tokenizes at 1.1 to 5 times the speed of a full parse, so the tree
-  construction is the larger half of the work.
+- On the WPT cases, the work the project is held to, the parser handles a case
+  in 0.86 us against 1.38 us for `html5ever` and 1.36 us for `scraper`: 1.6
+  times faster than both.
+- On the real pages of the WPT corpus it is 1.6 times faster.
+- On misnested formatting it is 1.35 times faster, on a table 1.13 times and on
+  deep nesting 1.4 times faster than `html5ever`.
+- On an article-shaped page it is 5 percent ahead of `html5ever`, and `scraper`
+  stays 12 percent ahead. `html5gum` shows that most of that time is tokenizing,
+  not tree building: `scraper` uses the same `html5ever` tokenizer.
+- `html5gum` tokenizes at 1.1 to 5.5 times the speed of a full parse, so the
+  tree construction is the larger half of the work.
 
 ## Memory
 
@@ -100,12 +113,17 @@ and the peak during the parse. Lower is better.
 
 | Workload | html5lib-parser kept | peak | html5ever kept | peak | scraper kept | peak |
 |---|---:|---:|---:|---:|---:|---:|
+| WPT cases (1,973) | **1671.2** | **1671.3** | 2633.2 | 2634.0 | 2862.0 | 2862.8 |
 | article (67 KiB) | **710.8** | **711.0** | 1289.8 | 1290.6 | 1116.8 | 1117.6 |
 | adoption agency (62 KiB) | **1300.7** | **1300.9** | 1786.9 | 1849.9 | 2240.0 | 2303.0 |
 | table (319 KiB) | **5222.4** | **5222.5** | 6470.1 | 6789.9 | 8192.1 | 8511.9 |
 | nested (16 KiB) | **171.9** | **180.0** | 246.9 | 279.5 | 256.1 | 288.7 |
 
-The crate keeps 19 to 45 percent less than `html5ever` on these inputs, and
+The WPT row is the whole suite at once: every case is parsed and every tree
+stays alive, so it is the memory of a run of the suite. That is 0.85 KiB a case
+against 1.33 for `html5ever` and 1.45 for `scraper`.
+
+The crate keeps 19 to 45 percent less than `html5ever` on the other inputs, and
 less than `scraper` everywhere. Three choices carry most of it:
 
 - A node is 72 bytes: short names are a `Box<str>`, attributes sit behind one

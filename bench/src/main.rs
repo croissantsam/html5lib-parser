@@ -18,6 +18,11 @@ use std::time::{Duration, Instant};
 
 mod tree;
 
+// The case reader of the WPT test, so the bench reads the same files the same
+// way as `tests/wpt.rs`.
+#[path = "../../tests/support/dat.rs"]
+mod dat;
+
 use html5ever::tendril::TendrilSink;
 use html5ever::{parse_document, ParseOpts};
 use html5lib_parser::{parse_into, ParseOptions};
@@ -84,11 +89,17 @@ impl Workload {
 /// One row of the report.
 struct Row {
     parser: &'static str,
+    speed: Speed,
+}
+
+/// The speed of one parser on one workload.
+struct Speed {
     megabytes_per_second: f64,
+    micros_per_input: f64,
 }
 
 /// Runs `parse` over every input of `workload` and returns the throughput.
-fn measure(workload: &Workload, mut parse: impl FnMut(&str)) -> f64 {
+fn measure(workload: &Workload, mut parse: impl FnMut(&str)) -> Speed {
     // One pass, to warm the caches and to size the iteration count.
     let start = Instant::now();
     for input in &workload.inputs {
@@ -105,8 +116,12 @@ fn measure(workload: &Workload, mut parse: impl FnMut(&str)) -> f64 {
     }
     let elapsed = start.elapsed();
     let seconds = elapsed.as_secs_f64().max(1e-6);
+    let inputs = (workload.inputs.len() as f64) * (iterations as f64);
     let bytes = (workload.bytes() as f64) * (iterations as f64);
-    bytes / seconds / 1_000_000.0
+    Speed {
+        megabytes_per_second: bytes / seconds / 1_000_000.0,
+        micros_per_input: seconds / inputs * 1e6,
+    }
 }
 
 fn benchmark(workload: &Workload) -> Vec<Row> {
@@ -119,7 +134,7 @@ fn benchmark(workload: &Workload) -> Vec<Row> {
     if keep("html5lib-parser") {
         rows.push(Row {
             parser: "html5lib-parser",
-            megabytes_per_second: measure(workload, |input| {
+            speed: measure(workload, |input| {
                 let tree = parse_into(Tree::new(), input, ParseOptions::default());
                 black_box(&tree);
             }),
@@ -128,7 +143,7 @@ fn benchmark(workload: &Workload) -> Vec<Row> {
     if keep("html5ever + rcdom") {
         rows.push(Row {
             parser: "html5ever + rcdom",
-            megabytes_per_second: measure(workload, |input| {
+            speed: measure(workload, |input| {
                 let options = ParseOpts::default();
                 let document = parse_document(RcDom::default(), options).one(input);
                 black_box(&document);
@@ -138,7 +153,7 @@ fn benchmark(workload: &Workload) -> Vec<Row> {
     if keep("scraper") {
         rows.push(Row {
             parser: "scraper",
-            megabytes_per_second: measure(workload, |input| {
+            speed: measure(workload, |input| {
                 let document = scraper::Html::parse_document(input);
                 black_box(&document);
             }),
@@ -149,7 +164,7 @@ fn benchmark(workload: &Workload) -> Vec<Row> {
     if keep("html5gum (tokens)") {
         rows.push(Row {
             parser: "html5gum (tokens)",
-            megabytes_per_second: measure(workload, |input| {
+            speed: measure(workload, |input| {
                 let tokenizer = html5gum::Tokenizer::new(input);
                 let mut count = 0_usize;
                 for token in tokenizer {
@@ -170,7 +185,7 @@ fn report(workload: &Workload) {
     let baseline = rows
         .iter()
         .find(|row| row.parser == "html5lib-parser")
-        .map(|row| row.megabytes_per_second)
+        .map(|row| row.speed.megabytes_per_second)
         .unwrap_or(1.0);
     println!("\n## {}", workload.name);
     println!(
@@ -179,16 +194,49 @@ fn report(workload: &Workload) {
         workload.bytes() as f64 / 1024.0
     );
     println!();
-    println!("| Parser | MB/s | vs html5lib-parser |");
-    println!("|---|---:|---:|");
+    println!("| Parser | MB/s | us/input | vs html5lib-parser |");
+    println!("|---|---:|---:|---:|");
     for row in &rows {
         println!(
-            "| {} | {:.1} | {:.2}x |",
+            "| {} | {:.1} | {:.2} | {:.2}x |",
             row.parser,
-            row.megabytes_per_second,
-            row.megabytes_per_second / baseline
+            row.speed.megabytes_per_second,
+            row.speed.micros_per_input,
+            row.speed.megabytes_per_second / baseline
         );
     }
+}
+
+/// Reads every case of the WPT html5lib tree construction suite.
+///
+/// The inputs are the `#data` of the cases. A fragment case is parsed as a
+/// document here: the context element would change the tree, not the work, and
+/// every parser of the bench gets the same text.
+fn wpt_cases() -> Vec<String> {
+    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/tree-construction");
+    let entries = match std::fs::read_dir(&directory) {
+        Ok(entries) => entries,
+        Err(error) => {
+            eprintln!("warning: cannot read {}: {error}", directory.display());
+            return Vec::new();
+        }
+    };
+    let mut paths: Vec<_> = entries
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|extension| extension == "dat"))
+        .collect();
+    paths.sort();
+    let mut inputs = Vec::new();
+    for path in paths {
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        for case in dat::parse_dat(&text) {
+            inputs.push(case.data);
+        }
+    }
+    inputs
 }
 
 /// Reads every `.html` file below `dir` into memory.
@@ -332,6 +380,67 @@ fn report_memory(workload: &Workload) {
     }
 }
 
+/// One parser of the suite memory report.
+type SuiteMemoryParser = (&'static str, fn(&[String]) -> (usize, usize));
+
+/// Parses every input and keeps the trees alive, which is the memory that a
+/// suite of cases costs.
+fn memory_of_suite<R>(inputs: &[String], mut parse: impl FnMut(&str) -> R) -> (usize, usize) {
+    let before = CURRENT.load(Ordering::Relaxed);
+    PEAK.store(before, Ordering::Relaxed);
+    let results: Vec<R> = inputs
+        .iter()
+        .map(|input| parse(black_box(input.as_str())))
+        .collect();
+    let peak = PEAK.load(Ordering::Relaxed).saturating_sub(before);
+    let kept = CURRENT.load(Ordering::Relaxed).saturating_sub(before);
+    black_box(&results);
+    drop(results);
+    (kept, peak)
+}
+
+fn suite_memory_ours(inputs: &[String]) -> (usize, usize) {
+    memory_of_suite(inputs, |input| {
+        parse_into(Tree::new(), input, ParseOptions::default())
+    })
+}
+
+fn suite_memory_html5ever(inputs: &[String]) -> (usize, usize) {
+    memory_of_suite(inputs, |input| {
+        parse_document(RcDom::default(), ParseOpts::default()).one(input)
+    })
+}
+
+fn suite_memory_scraper(inputs: &[String]) -> (usize, usize) {
+    memory_of_suite(inputs, scraper::Html::parse_document)
+}
+
+/// Reports the memory of a whole suite: every tree stays alive at the same time.
+fn report_suite_memory(workload: &Workload) {
+    if workload.inputs.is_empty() {
+        return;
+    }
+    let cases = workload.inputs.len();
+    println!("\n## {} memory ({cases} cases)", workload.name);
+    println!();
+    println!("| Parser | kept | peak | kept per case |");
+    println!("|---|---:|---:|---:|");
+    let parsers: [SuiteMemoryParser; 3] = [
+        ("html5lib-parser", suite_memory_ours),
+        ("html5ever + rcdom", suite_memory_html5ever),
+        ("scraper", suite_memory_scraper),
+    ];
+    for (name, measure) in parsers {
+        let (kept, peak) = measure(&workload.inputs);
+        println!(
+            "| {name} | {:.1} KiB | {:.1} KiB | {:.2} KiB |",
+            kept as f64 / 1024.0,
+            peak as f64 / 1024.0,
+            kept as f64 / 1024.0 / cases as f64
+        );
+    }
+}
+
 /// Returns the directory of real pages for the corpus workload.
 ///
 /// `BENCH_CORPUS` wins. Otherwise the checkout of the engine project, which
@@ -372,6 +481,10 @@ fn main() {
 
     let workloads = [
         Workload {
+            name: "WPT tree construction cases".to_owned(),
+            inputs: wpt_cases(),
+        },
+        Workload {
             name: "WPT dom corpus (200 files)".to_owned(),
             inputs: corpus,
         },
@@ -398,6 +511,8 @@ fn main() {
         for workload in &workloads {
             report_memory(workload);
         }
+        // The first workload is the WPT suite; its memory is the whole run.
+        report_suite_memory(&workloads[0]);
         return;
     }
     let start = Instant::now();

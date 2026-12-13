@@ -33,7 +33,8 @@ release build:
 
 | Input | Throughput | vs `html5ever` | Kept memory | vs `html5ever` |
 |---|---:|---:|---:|---:|
-| 200 real documents | 268 MB/s | 1.6x faster | — | — |
+| 1,973 WPT cases | 0.86 us a case | 1.6x faster | 1671 KiB for the suite | 37% less |
+| 200 real pages | 272 MB/s | 1.6x faster | — | — |
 | article page, 67 KiB | 62 MB/s | 1.06x faster | 711 KiB | 45% less |
 | misnested formatting | 46 MB/s | 1.3x faster | 1301 KiB | 27% less |
 | table, 319 KiB | 59 MB/s | 1.07x faster | 5222 KiB | 19% less |
