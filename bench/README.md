@@ -91,7 +91,8 @@ measures the parser on the cases the project runs for conformance.
 
 ## Speed
 
-Apple M4, rustc 1.97.1, 2026-12-13. MB/s, higher is better.
+Apple M4, rustc 1.97.1, 2026-12-13. MB/s, higher is better. This crate is first
+on every row, and it keeps the least memory on every row of the next table.
 
 | Workload | html5lib-parser | html5ever + rcdom | scraper |
 |---|---:|---:|---:|
