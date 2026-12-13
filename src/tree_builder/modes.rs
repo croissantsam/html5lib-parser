@@ -26,9 +26,11 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
                 name,
                 public_id,
                 system_id,
+                force_quirks,
             } => {
                 if self.html.is_none() {
-                    self.quirks = doctype_is_quirks(public_id.as_deref(), system_id.as_deref());
+                    self.quirks = force_quirks
+                        || doctype_is_quirks(public_id.as_deref(), system_id.as_deref());
                     let doctype =
                         self.sink
                             .create_doctype(&name, public_id.as_deref(), system_id.as_deref());

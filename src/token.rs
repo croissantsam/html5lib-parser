@@ -38,6 +38,9 @@ pub(crate) enum Token<'a> {
         name: String,
         public_id: Option<String>,
         system_id: Option<String>,
+        /// The force-quirks flag: the doctype is malformed, so the document is
+        /// in quirks mode.
+        force_quirks: bool,
     },
     Eof,
 }

@@ -72,7 +72,6 @@ tree` in `bench/` to compare on your own machine.
 cargo test
 ```
 
-`tests/generic_sink.rs` parses into a tree that is not the DOM.
 `tests/wpt.rs` runs the WPT cases: it reads `tests/tree-construction/*.dat`,
 parses each input into a small vector tree of its own (`tests/support/tree.rs`)
 and compares the dump with the expected tree of the case. The test fails when
@@ -127,7 +126,6 @@ a whole page:
       p
 ```
 
-`tests/generic_sink.rs` is a second sink, written as a test.
 
 ### Read the result
 

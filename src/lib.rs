@@ -34,10 +34,12 @@ mod character_references;
 mod raw_text;
 mod sink;
 mod token;
+mod token_stream;
 mod tokenizer;
 mod tree_builder;
 
 pub use sink::{Namespace, TreeSink};
+pub use token_stream::{Token, TokenizerOptions, TokenizerState, tokenize};
 pub use tree_builder::{
     ParseOptions, ScriptRunner, parse_fragment_into, parse_into, parse_into_with_scripts,
 };

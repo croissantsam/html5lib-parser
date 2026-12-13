@@ -11,6 +11,7 @@ use std::borrow::Cow;
 use crate::character_references::decode_character_references;
 use crate::raw_text::{RawText, RawTextEnd, find_raw_end};
 use crate::token::Token;
+use crate::token_stream::TokenizerState;
 
 /// Streaming HTML tokenizer over decoded UTF-8 text.
 pub(crate) struct Tokenizer<'a> {
@@ -18,6 +19,8 @@ pub(crate) struct Tokenizer<'a> {
     position: usize,
     raw: Option<RawText>,
     scripting: bool,
+    /// The tokenizer started in the CDATA section state.
+    cdata_state: bool,
 }
 
 impl<'a> Tokenizer<'a> {
@@ -39,7 +42,44 @@ impl<'a> Tokenizer<'a> {
             position: 0,
             raw: None,
             scripting,
+            cdata_state: false,
         }
+    }
+
+    /// Starts in a state, for a caller that reads the token stream alone.
+    ///
+    /// A raw text state holds the input as text until the appropriate end tag.
+    /// With no last start tag there is no such end tag, so the whole input is
+    /// text. A `textarea` newline is not dropped: that rule belongs to the
+    /// tree builder, which sees the start tag.
+    pub(crate) fn with_state(
+        input: &'a str,
+        state: TokenizerState,
+        last_start_tag: Option<&str>,
+    ) -> Self {
+        let mut tokenizer = Self::with_scripting(input, false);
+        let name = last_start_tag.map(str::to_owned).unwrap_or_default();
+        match state {
+            TokenizerState::Data => {}
+            TokenizerState::PlainText => {
+                tokenizer.raw = Some(RawText {
+                    name,
+                    decode_references: false,
+                    to_end: true,
+                    drop_newline: false,
+                });
+            }
+            TokenizerState::Rcdata | TokenizerState::RawText | TokenizerState::ScriptData => {
+                tokenizer.raw = Some(RawText {
+                    name,
+                    decode_references: state == TokenizerState::Rcdata,
+                    to_end: last_start_tag.is_none(),
+                    drop_newline: false,
+                });
+            }
+            TokenizerState::CdataSection => tokenizer.cdata_state = true,
+        }
+        tokenizer
     }
 
     /// Inserts `text` at the current position, so the tokenizer reads it next.
@@ -63,6 +103,9 @@ impl<'a> Tokenizer<'a> {
     }
 
     pub(crate) fn next_token(&mut self) -> Token<'_> {
+        if self.cdata_state {
+            return self.cdata_section();
+        }
         if self.raw.is_some() {
             return self.raw_text();
         }
@@ -262,65 +305,179 @@ impl<'a> Tokenizer<'a> {
         Token::Comment(content.replace('\0', "\u{fffd}"))
     }
 
-    fn doctype(&mut self) -> Token<'_> {
+    /// Scans a doctype declaration and its force-quirks flag.
+    ///
+    /// The flag follows the error cases of the specification: a missing name,
+    /// the end of the input inside the declaration, garbage after the name, a
+    /// missing or unterminated identifier. A character after the system
+    /// identifier is an error but leaves the flag clear.
+    fn doctype(&mut self) -> Token<'static> {
         self.position += 9;
+        let mut force_quirks = false;
         self.skip_whitespace();
-        let name = self.take_lowercased(&[' ', '\t', '\n', '\r', '\x0c', '>']);
+        let name_start = self.position;
+        let name_end = name_start
+            + scan_until(
+                &self.input[name_start..],
+                &[' ', '\t', '\n', '\r', '\x0c', '>'],
+            );
+        let name = self.input[name_start..name_end].to_ascii_lowercase();
+        self.position = name_end;
+        if name.is_empty() {
+            // A doctype with no name is malformed.
+            force_quirks = true;
+        }
+
         let mut public_id = None;
         let mut system_id = None;
-        self.skip_whitespace();
-
-        if self.starts_with_keyword("public") {
-            self.position += 6;
-            public_id = self.quoted_doctype_id();
+        loop {
             self.skip_whitespace();
-            system_id = self.quoted_doctype_id();
-        } else if self.starts_with_keyword("system") {
+            let rest = &self.input[self.position..];
+            if rest.is_empty() {
+                force_quirks = true;
+                break;
+            }
+            if rest.starts_with('>') {
+                self.position += 1;
+                break;
+            }
+            let keyword = if starts_with_ignore_case(rest, "public") {
+                Some(true)
+            } else if starts_with_ignore_case(rest, "system") {
+                Some(false)
+            } else {
+                None
+            };
+            let Some(is_public) = keyword else {
+                // Garbage after the name.
+                force_quirks = true;
+                self.skip_to_gt();
+                break;
+            };
             self.position += 6;
-            system_id = self.quoted_doctype_id();
+            // The keyword may touch its quote: that is an error without the
+            // force-quirks flag.
+            self.skip_whitespace();
+            let Some(identifier) = self.quoted_doctype_id(&mut force_quirks) else {
+                force_quirks = true;
+                self.skip_to_gt();
+                break;
+            };
+            if is_public {
+                public_id = Some(identifier);
+                // A system identifier may follow the public one.
+                self.skip_whitespace();
+                let rest = &self.input[self.position..];
+                if rest.starts_with('>') {
+                    self.position += 1;
+                    break;
+                }
+                if rest.is_empty() {
+                    force_quirks = true;
+                    break;
+                }
+                if !rest.starts_with('"') && !rest.starts_with('\'') {
+                    // A missing quote before the system identifier.
+                    force_quirks = true;
+                    self.skip_to_gt();
+                    break;
+                }
+                let Some(identifier) = self.quoted_doctype_id(&mut force_quirks) else {
+                    force_quirks = true;
+                    self.skip_to_gt();
+                    break;
+                };
+                system_id = Some(identifier);
+            } else {
+                system_id = Some(identifier);
+            }
+            // Only whitespace may follow the system identifier.
+            self.skip_whitespace();
+            let rest = &self.input[self.position..];
+            if rest.starts_with('>') {
+                self.position += 1;
+                break;
+            }
+            if rest.is_empty() {
+                force_quirks = true;
+                break;
+            }
+            // A character after the identifier is an error, but it does not
+            // set the force-quirks flag.
+            self.skip_to_gt();
+            break;
         }
 
-        if let Some(end) = self.input[self.position..].find('>') {
-            self.position += end + 1;
-        } else {
-            self.position = self.input.len();
-        }
         Token::Doctype {
             name,
             public_id,
             system_id,
+            force_quirks,
         }
     }
 
-    fn starts_with_keyword(&self, keyword: &str) -> bool {
-        let rest = &self.input[self.position..];
-        match rest.get(..keyword.len()) {
-            Some(prefix) if prefix.eq_ignore_ascii_case(keyword) => rest[keyword.len()..]
-                .chars()
-                .next()
-                .is_none_or(|character| {
-                    // A quoted identifier may follow the keyword with no space.
-                    character.is_ascii_whitespace()
-                        || character == '>'
-                        || character == '"'
-                        || character == '\''
-                }),
-            _ => false,
-        }
-    }
-
-    fn quoted_doctype_id(&mut self) -> Option<String> {
-        self.skip_whitespace();
+    /// Scans a quoted doctype identifier.
+    ///
+    /// Returns `None` when no quote starts one. An identifier cut off by `>`
+    /// or the end of the input sets the force-quirks flag and is still
+    /// returned, with the cursor at the `>` or at the end.
+    fn quoted_doctype_id(&mut self, force_quirks: &mut bool) -> Option<String> {
         let quote = self.input[self.position..].chars().next()?;
         if quote != '"' && quote != '\'' {
             return None;
         }
         self.position += quote.len_utf8();
         let rest = &self.input[self.position..];
-        let end = rest.find(quote)?;
-        let value = rest[..end].to_owned();
-        self.position += end + quote.len_utf8();
+        let mut end = rest.len();
+        let mut closed = false;
+        for (index, character) in rest.char_indices() {
+            if character == quote {
+                end = index;
+                closed = true;
+                break;
+            }
+            if character == '>' {
+                end = index;
+                break;
+            }
+        }
+        let value = rest[..end].replace('\0', "\u{fffd}");
+        self.position += if closed {
+            end + quote.len_utf8()
+        } else {
+            *force_quirks = true;
+            end
+        };
         Some(value)
+    }
+
+    /// Moves the cursor past the next `>`, or to the end of the input.
+    fn skip_to_gt(&mut self) {
+        match self.input[self.position..].find('>') {
+            Some(index) => self.position += index + 1,
+            None => self.position = self.input.len(),
+        }
+    }
+
+    /// Reads the rest of the input in the CDATA section state.
+    ///
+    /// The section ends at `]]>`, which returns the tokenizer to the data
+    /// state. Its text is character data, not a CDATA comment.
+    fn cdata_section(&mut self) -> Token<'_> {
+        let rest = &self.input[self.position..];
+        if rest.is_empty() {
+            return Token::Eof;
+        }
+        let (text, consumed) = match rest.find("]]>") {
+            Some(index) => {
+                self.cdata_state = false;
+                (&rest[..index], index + 3)
+            }
+            None => (rest, rest.len()),
+        };
+        let text = text.replace('\0', "\u{fffd}");
+        self.position += consumed;
+        Token::Text(Cow::Owned(text))
     }
 
     fn raw_text(&mut self) -> Token<'_> {
@@ -330,6 +487,7 @@ impl<'a> Tokenizer<'a> {
         let name = raw.name.clone();
         let decode = raw.decode_references;
         let to_end = raw.to_end;
+        let drop_newline = raw.drop_newline;
         let content = &self.input[self.position..];
         let end = if to_end {
             RawTextEnd {
@@ -344,9 +502,9 @@ impl<'a> Tokenizer<'a> {
         };
         // A `textarea` drops one newline directly after its start tag.
         let mut start = 0;
-        if name == "textarea" && content.starts_with("\r\n") {
+        if drop_newline && content.starts_with("\r\n") {
             start = 2;
-        } else if name == "textarea" && content.starts_with('\n') {
+        } else if drop_newline && content.starts_with('\n') {
             start = 1;
         }
         let stop = end.offset;
@@ -382,21 +540,6 @@ impl<'a> Tokenizer<'a> {
     fn skip_whitespace(&mut self) {
         skip_whitespace(&self.input, &mut self.position);
     }
-
-    fn take_until(&mut self, stop: &[char]) -> String {
-        let rest = &self.input[self.position..];
-        let end = scan_until(rest, stop);
-        let text = rest[..end].to_owned();
-        self.position += end;
-        text
-    }
-
-    /// Takes the text up to one of `stop`, in ASCII lowercase.
-    fn take_lowercased(&mut self, stop: &[char]) -> String {
-        let mut text = self.take_until(stop);
-        text.make_ascii_lowercase();
-        text
-    }
 }
 
 /// Returns the length of the text at the start of `slice` that holds none of
@@ -427,6 +570,12 @@ fn skip_whitespace(input: &str, position: &mut usize) {
         at += 1;
     }
     *position = at;
+}
+
+/// Reports whether `text` starts with `prefix`, ignoring ASCII case.
+fn starts_with_ignore_case(text: &str, prefix: &str) -> bool {
+    text.get(..prefix.len())
+        .is_some_and(|start| start.eq_ignore_ascii_case(prefix))
 }
 
 /// Returns `text` in ASCII lowercase, borrowed when it already is.

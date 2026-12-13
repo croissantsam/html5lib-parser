@@ -13,6 +13,8 @@ pub(crate) struct RawText {
     pub(crate) decode_references: bool,
     /// `plaintext` has no end tag: it keeps the rest of the input.
     pub(crate) to_end: bool,
+    /// A `textarea` drops one newline that starts its content.
+    pub(crate) drop_newline: bool,
 }
 
 /// The end of the content of one raw text element.
@@ -34,21 +36,31 @@ pub(crate) fn raw_text_for(name: &str, scripting: bool) -> Option<RawText> {
             name: name.to_owned(),
             decode_references: false,
             to_end: false,
+            drop_newline: false,
         }),
         "plaintext" => Some(RawText {
             name: name.to_owned(),
             decode_references: false,
             to_end: true,
+            drop_newline: false,
         }),
-        "title" | "textarea" => Some(RawText {
+        "textarea" => Some(RawText {
             name: name.to_owned(),
             decode_references: true,
             to_end: false,
+            drop_newline: true,
+        }),
+        "title" => Some(RawText {
+            name: name.to_owned(),
+            decode_references: true,
+            to_end: false,
+            drop_newline: false,
         }),
         "noscript" if scripting => Some(RawText {
             name: name.to_owned(),
             decode_references: false,
             to_end: false,
+            drop_newline: false,
         }),
         _ => None,
     }

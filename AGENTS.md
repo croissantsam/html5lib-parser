@@ -348,7 +348,5 @@ between releases.
 `tests/wpt.rs` runs the 1,973 tree construction cases of WPT that ship in
 `tests/tree-construction`. It is the only test of this crate.
 
-Work test-first (§16): write the failing test, then the parser change. A case in
-the WPT html5lib files is the test when it covers the behavior. The engine of
-the project has further tests that parse into its own document; they live in the
-engine repository.
+A case in the WPT html5lib files is the test when it covers the behavior. Run
+it before the parser change and after it (§16).
