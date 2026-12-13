@@ -25,35 +25,88 @@ jobs:
         run: cargo fmt --all -- --check
       - name: Clippy
         run: cargo clippy --all-targets -- -D warnings
-      - name: Test
+      - name: Test, which runs the 1,973 WPT cases
         run: cargo test
       - name: Lints of the benchmark
         run: cd bench && cargo fmt -- --check && cargo clippy -- -D warnings
 
-  build-release:
-    name: Release of this commit
-    # Every commit that lands on main gets a release, once the cases pass.
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+  auto-release:
+    name: Version, GitHub release and crates.io
+    # A commit on main takes the next patch version once the cases pass, and
+    # that version goes to a GitHub release and to crates.io. A release commit
+    # carries `[skip ci]`, so it does not start this job again.
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      !contains(github.event.head_commit.message, '[skip ci]')
     needs: rust
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
+    # The job writes a commit, a tag and a release back to the repository.
     permissions:
       contents: write
+    env:
+      CRATE: html5lib-parser
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: dtolnay/rust-toolchain@stable
-      - name: Build the package
-        run: cargo package --no-verify
-      - name: Create the release
+      - name: Take the next version
+        id: version
+        run: |
+          # The registry is the reference: a published version never changes.
+          # `Cargo.toml` can be ahead of it, when a version is chosen by hand.
+          latest="$(curl -fsS "https://crates.io/api/v1/crates/$CRATE" |
+            jq -r '.crate.max_version // empty' || true)"
+          declared="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)"
+          if [ -z "$latest" ]; then
+            next="$declared"
+          elif [ "$declared" != "$latest" ] &&
+            [ "$(printf '%s\n%s\n' "$declared" "$latest" | sort -V | tail -n 1)" = "$declared" ]; then
+            next="$declared"
+          else
+            major="${latest%%.*}"
+            rest="${latest#*.}"
+            minor="${rest%%.*}"
+            patch="${rest#*.}"
+            next="$major.$minor.$((patch + 1))"
+          fi
+          echo "published $latest, declared $declared, next $next"
+          echo "next=$next" >> "$GITHUB_OUTPUT"
+      - name: Write the version
+        run: |
+          v="${{ steps.version.outputs.next }}"
+          # The first `version = "..."` line of the manifest is the package one.
+          awk -v v="$v" '!done && /^version = ".*"$/ { print "version = \"" v "\""; done = 1; next } { print }' \
+            Cargo.toml > Cargo.toml.next
+          mv Cargo.toml.next Cargo.toml
+          cargo metadata --format-version 1 > /dev/null
+          echo "Cargo.toml now says $(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)"
+      - name: Commit and tag the version
+        run: |
+          next="${{ steps.version.outputs.next }}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Cargo.toml Cargo.lock
+          git commit -m "release: v$next [skip ci]"
+          git push origin HEAD:main
+          git tag "v$next"
+          git push origin "v$next"
+      - name: Publish the crate
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: |
+          if [ -z "$CARGO_REGISTRY_TOKEN" ]; then
+            echo "Add the CARGO_REGISTRY_TOKEN secret to this repository."
+            exit 1
+          fi
+          cargo package --no-verify
+          cargo publish
+      - name: Create the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # The tag names the commit, so two commits never share a release. The
-          # release is a prerelease, so `Latest` stays on the version tags.
-          tag="build-${GITHUB_SHA::7}"
-          gh release create "$tag" target/package/*.crate \
-            --target "$GITHUB_SHA" \
-            --title "Build ${GITHUB_SHA::7}" \
-            --generate-notes \
-            --prerelease ||
-            gh release upload "$tag" target/package/*.crate --clobber
+          next="${{ steps.version.outputs.next }}"
+          gh release create "v$next" target/package/*.crate \
+            --title "v$next" \
+            --generate-notes

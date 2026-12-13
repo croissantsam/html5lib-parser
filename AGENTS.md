@@ -300,11 +300,16 @@ without uploading it:
 cargo publish --dry-run
 ```
 
-Two ways to publish:
+Three ways to publish:
 
+- Push a commit to `main`. The `auto-release` job of `.github/workflows/ci.yml`
+  waits for the tests and the parser cases, takes the next patch version from
+  crates.io, commits it as `release: vX.Y.Z [skip ci]`, tags it, publishes and
+  creates the GitHub release. A release commit carries `[skip ci]`, so it does
+  not start the job again, and the default token does not start a second run.
+  Raise `version` in `Cargo.toml` by hand to take a minor or a major version.
 - Push a version tag. `.github/workflows/release.yml` runs the tests and the
-  parser cases first, and publishes only when they pass. Add the token once as
-  the `CARGO_REGISTRY_TOKEN` secret of the repository.
+  parser cases first, and publishes only when they pass.
 - From a terminal, with a crates.io token:
 
 ```sh
@@ -316,12 +321,15 @@ The tag is `v` and the version of `Cargo.toml`, such as `v0.1.0`. The release
 workflow stops when the tag and the version differ, so a version bump comes
 before the tag.
 
-A tag also creates a GitHub release. The job `github-release` runs after the
-checks, packs the crate with `cargo package`, attaches the `.crate` file and
-writes the notes from the commits. It needs no secret: it uses the repository
-token, and it is the only job with `contents: write`. A version with a dash,
-such as `v0.2.0-rc.1`, is marked as a prerelease. A second run of the same tag
-uploads over the release instead of failing.
+Both workflows create the GitHub release themselves. `auto-release` and
+`github-release` pack the crate with `cargo package`, attach the `.crate` file
+and write the notes from the commits. They need no secret of their own: they
+use the repository token, and they are the only jobs with `contents: write`. A
+version with a dash, such as `v0.2.0-rc.1`, is marked as a prerelease. A second
+run of the same tag uploads over the release instead of failing.
+
+`CARGO_REGISTRY_TOKEN` must exist as a secret of the repository, or the publish
+step stops with a message that says so.
 
 A published version never changes. To ship a fix, raise `version` in
 `Cargo.toml` and publish again, and keep the public API of this crate stable

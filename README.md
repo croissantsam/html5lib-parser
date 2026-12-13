@@ -135,13 +135,23 @@ depend on your node types. Convert it in your sink.
 
 ## Releases
 
-A version tag, such as `v0.1.0`, runs `.github/workflows/release.yml`. The
-workflow checks that the tag matches `version` in `Cargo.toml`, runs the lints
-and the 1,973 parser cases, publishes the crate to crates.io, and creates a
-GitHub release with the packaged `.crate` file and notes from the commits. A
-version with a dash, such as `v0.2.0-rc.1`, is a prerelease. The GitHub release
-needs no token of its own: the workflow uses the repository token, and only that
-job has `contents: write`.
+Every commit that lands on `main` is released without a hand: the workflow runs
+the lints and the 1,973 parser cases, takes the next patch version, commits it
+as `release: vX.Y.Z [skip ci]`, tags the commit, publishes the crate to
+crates.io and creates a GitHub release with the packaged `.crate` file and notes
+from the commits.
+
+The version comes from the registry. The job reads the highest published version
+of the crate and takes the next patch, unless `Cargo.toml` already says a higher
+one: raise `version` there by hand to choose a minor or a major version.
+
+A version tag pushed by hand, such as `v0.2.0`, runs
+`.github/workflows/release.yml`: it checks that the tag matches `Cargo.toml`,
+runs the same checks, publishes the crate and creates the release. A version
+with a dash, such as `v0.2.0-rc.1`, is a prerelease.
+
+Both paths need the `CARGO_REGISTRY_TOKEN` secret of the repository. A published
+version never changes, so a fix is a new version.
 
 ## License
 
