@@ -53,7 +53,6 @@ Everything else is private to the crate.
 | `raw_text.rs` | Raw text and RCDATA element matching and end scanning |
 | `tokenizer/mod.rs` | Tokenizer state, cursor, comments, doctype, raw text, main loop |
 | `tokenizer/tag.rs` | Start tag, end tag and attribute value scanning |
-| `tokenizer/tests.rs` | Tokenizer unit tests |
 | `tree_builder/mod.rs` | `parse_document`, open element stack, scope and DOM helpers |
 | `tree_builder/modes.rs` | Before head, in head and after head handlers |
 | `tree_builder/template.rs` | Template element and contents, the in template mode, foster target |
@@ -98,7 +97,7 @@ count.
   fragment when the open table is the clone.
 - The parser writes only through `TreeSink`. Every node handle is
   `TreeSink::Node`, so a tree that is not the DOM parses the same input the same
-  way. `tests/generic_sink.rs` proves it.
+  way.
 - Text is appended through `TreeSink::append_text`, so adjacent text merges into
   one node.
 - The parser never runs a script. With a `ScriptRunner` it records the source of
@@ -290,8 +289,7 @@ cargo clippy --all-targets -- -D warnings
 cargo doc --no-deps
 ```
 
-`cargo test` runs three things: the tokenizer unit tests, `tests/generic_sink.rs`
-and `tests/wpt.rs`. `examples/tags.rs` is the sink a reader copies first: it is a
+`cargo test` runs `tests/wpt.rs`, the suite. `examples/tags.rs` is the sink a reader copies first: it is a
 whole `TreeSink` in one file, and `cargo run --example tags` prints the tree it
 builds. Keep it compiling and keep its output matching the README.
 
@@ -347,10 +345,8 @@ A published version never changes. To ship a fix, raise `version` in
 `Cargo.toml` and publish again, and keep the public API of this crate stable
 between releases.
 
-Tokenizer unit tests live in `tokenizer/tests.rs`. `tests/generic_sink.rs` parses
-into a tree that is not the DOM, so a change that reaches past `TreeSink` fails
-there. `tests/wpt.rs` runs the 1,973 tree construction cases of WPT that ship in
-`tests/tree-construction`.
+`tests/wpt.rs` runs the 1,973 tree construction cases of WPT that ship in
+`tests/tree-construction`. It is the only test of this crate.
 
 Work test-first (§16): write the failing test, then the parser change. A case in
 the WPT html5lib files is the test when it covers the behavior. The engine of

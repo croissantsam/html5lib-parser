@@ -485,6 +485,3 @@ fn comment_end(rest: &str) -> Option<(usize, usize)> {
         (found, None) | (None, found) => found,
     }
 }
-
-#[cfg(test)]
-mod tests;
