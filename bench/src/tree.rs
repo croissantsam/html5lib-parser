@@ -355,3 +355,16 @@ impl TreeSink for Tree {
         matches!(self.node(node).map(|node| &node.data), Some(Data::Contents))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The memory table reads best with a node this small, so a field that
+    /// grows the node has to be a measured decision.
+    #[test]
+    fn node_stays_small() {
+        assert_eq!(std::mem::size_of::<Node>(), 72);
+        assert_eq!(std::mem::size_of::<Element>(), 40);
+    }
+}

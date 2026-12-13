@@ -9,10 +9,12 @@ cd bench
 cargo run --release                       # every workload, speed
 cargo run --release mem                   # memory kept and peak, by parser
 cargo run --release tree                  # nodes, bytes and operations of each tree
+cargo run --release allocs                # allocator calls per input, by parser
 cargo run --release nested                # one workload, by name
 BENCH_DEPTH=1000 cargo run --release nested
 BENCH_PARSER=html5lib-parser cargo run --release article   # one parser only
 BENCH_CORPUS=/path/to/pages cargo run --release            # own set of pages
+BENCH_ALLOC_TRACE=40000 cargo run --release article        # backtrace of one allocation
 ```
 
 This directory is a separate Cargo workspace: it is not part of the crate
@@ -43,7 +45,9 @@ the parser and a tree of this size, not a particular engine.
 
 ## Method
 
-- One thread, `--release`, 2 seconds per parser and workload.
+- One thread, `--release`, 2 seconds per parser and workload. Each run is
+  timed pass by pass and the fastest pass is reported: a machine changes its
+  clock speed while it works, and the fastest pass is the one least disturbed.
 - Throughput is megabytes of input text per second, so a faster number means
   less CPU time for the same page.
 - The result of every parse is passed to `std::hint::black_box`, so the
@@ -85,27 +89,27 @@ Apple M4, rustc 1.97.1, 2026-12-13. MB/s, higher is better.
 
 | Workload | html5lib-parser | html5ever + rcdom | scraper | html5gum (tokens) |
 |---|---:|---:|---:|---:|
-| WPT cases, MB/s | **46.4** | 28.7 | 29.1 | 88.1 |
-| WPT cases, us per case | **0.86** | 1.38 | 1.36 | 0.45 |
-| WPT dom corpus | **272.3** | 173.2 | 175.8 | 300.5 |
-| article | 61.9 | 58.9 | **69.0** | 117.8 |
-| adoption agency | **46.4** | 34.3 | 39.4 | 84.6 |
-| table | 61.4 | 54.4 | 60.1 | 107.3 |
-| nested (depth 500) | **18.8** | 13.3 | 13.7 | 104.6 |
+| WPT cases, MB/s | **55.1** | 29.4 | 31.4 | 89.5 |
+| WPT cases, us per case | **0.72** | 1.35 | 1.26 | 0.44 |
+| WPT dom corpus | **361.2** | 176.8 | 182.3 | 301.3 |
+| article | **92.9** | 61.0 | 73.5 | 123.4 |
+| adoption agency | **64.8** | 35.4 | 42.1 | 86.1 |
+| table | **87.5** | 55.7 | 65.9 | 112.2 |
+| nested (depth 500) | **21.2** | 15.1 | 15.4 | 109.6 |
 
 What the numbers say:
 
 - On the WPT cases, the work the project is held to, the parser handles a case
-  in 0.86 us against 1.38 us for `html5ever` and 1.36 us for `scraper`: 1.6
-  times faster than both.
-- On the real pages of the WPT corpus it is 1.6 times faster.
-- On misnested formatting it is 1.35 times faster, on a table 1.13 times and on
+  in 0.72 us against 1.35 us for `html5ever` and 1.26 us for `scraper`: 1.8 to
+  1.9 times faster than both.
+- On the real pages of the WPT corpus it is 2.0 times faster than both.
+- On misnested formatting it is 1.8 times faster, on a table 1.6 times and on
   deep nesting 1.4 times faster than `html5ever`.
-- On an article-shaped page it is 5 percent ahead of `html5ever`, and `scraper`
-  stays 12 percent ahead. `html5gum` shows that most of that time is tokenizing,
-  not tree building: `scraper` uses the same `html5ever` tokenizer.
-- `html5gum` tokenizes at 1.1 to 5.5 times the speed of a full parse, so the
-  tree construction is the larger half of the work.
+- On an article-shaped page it is 1.5 times faster than `html5ever` and 1.26
+  times faster than `scraper`, which used to be ahead there.
+- `html5gum` tokenizes 1.3 times faster than this parser parses an article, and
+  1.6 times faster on the cases, but it builds no tree: the tree construction
+  is still most of the work. On the corpus it is slower than the full parse.
 
 ## Memory
 
@@ -142,9 +146,9 @@ that a browser runs all the time.
 
 | Tree | nodes | bytes per node | attribute ns | children ns | insert ns | remove ns |
 |---|---:|---:|---:|---:|---:|---:|
-| html5lib-parser | 14,736 | **116.1** | 5.2 | **0.9** | **1.5** | 1.7 |
-| html5ever + rcdom | 14,269 | 184.4 | **4.7** | 1.2 | 30.7 | 27.8 |
-| scraper | 14,681 | 199.6 | 9.5 | 1.3 | 5.1 | **1.2** |
+| html5lib-parser | 14,736 | **116.1** | **3.3** | **1.0** | **1.1** | 1.7 |
+| html5ever + rcdom | 14,269 | 184.4 | 3.6 | 1.1 | 36.0 | 45.7 |
+| scraper | 14,681 | 199.6 | 9.7 | 1.3 | 5.2 | **1.2** |
 
 The three trees make about the same number of nodes, so the number to read is
 the bytes per node: the parser's tree is 37 percent smaller than `RcDom` and 42
@@ -157,11 +161,18 @@ The operations, each with the tree's own primitive:
 - **insert**: put a node before the first child of a parent.
 - **remove**: take that node out again, and put it back each round.
 
-The trees are not equally good at all four. The bench tree wins insert and
-remove because its nodes sit in one vector, so a write goes to a warm cache
-line; `RcDom` pays about 30 ns for the same insert because every node is a
-separate `Rc` allocation, and the walk jumps between them. scraper, an arena
-too, is close to the bench tree for insert, and wins remove.
+The bench tree wins four of the five numbers. Its nodes sit in one vector, so a
+write lands in a warm cache line: `RcDom` pays 36 ns for the same insert because
+every node is a separate `Rc` allocation. The attribute read compares the bytes
+first and folds case only when they differ, which now beats `RcDom`'s interned
+names by a hair.
+
+`remove` is the one number another tree wins. scraper's tree keeps children in a
+linked list, so taking one out is constant time, while this tree removes from a
+`Vec` and moves the children after it. The trade goes the other way for the walk,
+where the vector wins, and for the size of a node: 116 bytes against 200. The gap
+is 0.5 ns, and the test a browser runs far more often, walking and appending, is
+the one this tree wins.
 
 Read the nanosecond columns with care: they come from the median of five
 batches of 50 milliseconds, and they still move by 10 to 30 percent between
@@ -171,7 +182,28 @@ What this mode does not measure: selector matching, serialization, script
 access, or the DOM API a page sees. It measures the shape of the tree and four
 basic operations.
 
-## Deep nesting
+## Allocations
+
+A parse that asks the allocator less usually runs faster, so the bench counts
+allocator calls too. The number is per input, on the second pass, so the first
+pass has warmed the allocator.
+
+| Workload | html5lib-parser | html5ever + rcdom | scraper |
+|---|---:|---:|---:|
+| WPT cases | 24.3 | 21.6 | 9.8 |
+| WPT dom corpus | 121.0 | 83.0 | 40.3 |
+| article | 20,850 | 12,711 | 1,502 |
+| adoption agency | 26,036 | 18,070 | 32 |
+| table | 112,042 | 68,190 | 23 |
+| nested | 5,029 | 3,034 | 26 |
+
+This is not a column the crate wins: `html5ever` interns names and scraper's
+tree takes one block for the whole document, while this tree gives each node its
+own allocation. It is here to explain the speed. Borrowing text and names from
+the input, instead of copying each into a `String`, took the article from 34,526
+calls to 20,850 and 40 percent of its time with it.
+
+## Deep nesting## Deep nesting
 
 The tokenizer and tree builder walk the stack of open elements on each block
 start tag, as the specification asks. Throughput falls with depth, and
@@ -179,16 +211,21 @@ start tag, as the specification asks. Throughput falls with depth, and
 
 | Depth | html5lib-parser MB/s | html5ever + rcdom MB/s |
 |---:|---:|---:|
-| 125 | 40.8 | 28.1 |
-| 250 | 29.7 | 19.7 |
-| 500 | 19.0 | 13.3 |
-| 1,000 | 11.2 | 8.4 |
+| 125 | 49.7 | 31.3 |
+| 250 | 34.0 | 23.4 |
+| 500 | 21.2 | 15.3 |
+| 1,000 | 12.0 | 8.9 |
 
 ## The tokenizer on an article
 
 A sample of the article run puts about a quarter of the time in the tokenizer:
 start tag and attribute scanning, the text scan and character reference
-decoding. Three changes took that share down:
+decoding. Four changes took that share down:
+
+- A token borrows its text, its tag names and its attribute names and values
+  from the input, and copies only what it must change: a name with an uppercase
+  letter, a value with a character reference, text with a NUL or a CR. A common
+  token now allocates nothing.
 
 - The tokenizer returns straight to the text scan when the next byte is not `<`,
   so a text run costs one compare instead of seven prefix tests.

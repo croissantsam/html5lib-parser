@@ -28,24 +28,28 @@ arena, or the document of a browser engine.
 ## Performance
 
 The parser is benchmarked against `html5ever`, `scraper` and `html5gum` on the
-same input, in `benches/html/` of the repository. On one Apple M4 machine, a
-release build:
+same input, in `bench/` of the repository. On one Apple M4 machine, a release
+build, it is the fastest of the parsers that build a tree on every input, and it
+keeps the least memory:
 
-| Input | Throughput | vs `html5ever` | Kept memory | vs `html5ever` |
-|---|---:|---:|---:|---:|
-| 1,973 WPT cases | 0.86 us a case | 1.6x faster | 1671 KiB for the suite | 37% less |
-| 200 real pages | 272 MB/s | 1.6x faster | — | — |
-| article page, 67 KiB | 62 MB/s | 1.06x faster | 711 KiB | 45% less |
-| misnested formatting | 46 MB/s | 1.3x faster | 1301 KiB | 27% less |
-| table, 319 KiB | 59 MB/s | 1.07x faster | 5222 KiB | 19% less |
-| 500 levels of nesting | 19 MB/s | 1.4x faster | 172 KiB | 30% less |
+| Input | Throughput | vs `html5ever` | vs `scraper` | Kept memory | vs `html5ever` |
+|---|---:|---:|---:|---:|---:|
+| 1,973 WPT cases | 0.72 us a case | 1.9x faster | 1.7x faster | 1671 KiB for the suite | 37% less |
+| 200 real pages | 361 MB/s | 2.0x faster | 2.0x faster | — | — |
+| article page, 67 KiB | 93 MB/s | 1.5x faster | 1.3x faster | 711 KiB | 45% less |
+| misnested formatting | 65 MB/s | 1.8x faster | 1.5x faster | 1301 KiB | 27% less |
+| table, 319 KiB | 88 MB/s | 1.6x faster | 1.3x faster | 5222 KiB | 19% less |
+| 500 levels of nesting | 21 MB/s | 1.4x faster | 1.4x faster | 172 KiB | 30% less |
+
+`html5gum` tokenizes faster than this parser parses, but it builds no tree: it
+is the measure of the tokenizer alone, not a rival.
 
 The benchmark parses into a tree of its own (`bench/src/tree.rs`), a vector of
 72-byte nodes with names in `Box<str>` and children in a vector, because the
 crate writes into any `TreeSink`. A wider tree costs more memory.
 
-Run `cargo run --release` and `cargo run --release mem` in `bench/` to compare
-on your own machine.
+Run `cargo run --release`, `cargo run --release mem` and `cargo run --release
+tree` in `bench/` to compare on your own machine.
 
 ## Tests
 

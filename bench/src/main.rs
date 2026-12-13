@@ -226,8 +226,7 @@ fn report(workload: &Workload) {
     let baseline = rows
         .iter()
         .find(|row| row.parser == "html5lib-parser")
-        .map(|row| row.speed.megabytes_per_second)
-        .unwrap_or(1.0);
+        .map(|row| row.speed.megabytes_per_second);
     println!("\n## {}", workload.name);
     println!(
         "{} inputs, {:.1} KiB",
@@ -238,12 +237,14 @@ fn report(workload: &Workload) {
     println!("| Parser | MB/s | us/input | vs html5lib-parser |");
     println!("|---|---:|---:|---:|");
     for row in &rows {
+        // Without the crate in the run there is nothing to compare against.
+        let ratio = match baseline {
+            Some(baseline) => format!("{:.2}x", row.speed.megabytes_per_second / baseline),
+            None => "-".to_owned(),
+        };
         println!(
-            "| {} | {:.1} | {:.2} | {:.2}x |",
-            row.parser,
-            row.speed.megabytes_per_second,
-            row.speed.micros_per_input,
-            row.speed.megabytes_per_second / baseline
+            "| {} | {:.1} | {:.2} | {ratio} |",
+            row.parser, row.speed.megabytes_per_second, row.speed.micros_per_input
         );
     }
 }
