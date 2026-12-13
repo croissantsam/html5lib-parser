@@ -304,10 +304,11 @@ Three ways to publish:
 
 - Push a commit to `main`. The `auto-release` job of `.github/workflows/ci.yml`
   waits for the tests and the parser cases, takes the next patch version from
-  crates.io, commits it as `release: vX.Y.Z [skip ci]`, tags it, publishes and
-  creates the GitHub release. A release commit carries `[skip ci]`, so it does
-  not start the job again, and the default token does not start a second run.
-  Raise `version` in `Cargo.toml` by hand to take a minor or a major version.
+  crates.io, commits it as `release: vX.Y.Z`, tags it, publishes and creates
+  the GitHub release. A release commit starts with `release: v` and does not
+  start the job again; a push with the default token starts no run at all, so
+  the test only keeps a token with wider rights from looping. Raise `version` in
+  `Cargo.toml` by hand to take a minor or a major version.
 - Push a version tag. `.github/workflows/release.yml` runs the tests and the
   parser cases first, and publishes only when they pass.
 - From a terminal, with a crates.io token:

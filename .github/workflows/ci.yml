@@ -34,10 +34,12 @@ jobs:
     name: Version, GitHub release and crates.io
     # A commit on main takes the next patch version once the cases pass, and
     # that version goes to a GitHub release and to crates.io. A release commit
-    # carries `[skip ci]`, so it does not start this job again.
+    # starts with `release: v`, and it does not start this job again: a push
+    # with the default token starts no run at all, and this test keeps a token
+    # with wider rights from looping.
     if: >-
       github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-      !contains(github.event.head_commit.message, '[skip ci]')
+      !startsWith(github.event.head_commit.message, 'release: v')
     needs: rust
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -88,7 +90,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add Cargo.toml Cargo.lock
-          git commit -m "release: v$next [skip ci]"
+          git commit -m "release: v$next"
           git push origin HEAD:main
           git tag "v$next"
           git push origin "v$next"

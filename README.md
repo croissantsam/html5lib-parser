@@ -137,9 +137,9 @@ depend on your node types. Convert it in your sink.
 
 Every commit that lands on `main` is released without a hand: the workflow runs
 the lints and the 1,973 parser cases, takes the next patch version, commits it
-as `release: vX.Y.Z [skip ci]`, tags the commit, publishes the crate to
-crates.io and creates a GitHub release with the packaged `.crate` file and notes
-from the commits.
+as `release: vX.Y.Z`, tags the commit, publishes the crate to crates.io and
+creates a GitHub release with the packaged `.crate` file and notes from the
+commits.
 
 The version comes from the registry. The job reads the highest published version
 of the crate and takes the next patch, unless `Cargo.toml` already says a higher
