@@ -84,21 +84,95 @@ failure instead, or fix the parser.
 
 ## Use
 
-Implement `TreeSink` for your tree, then parse:
+Install it with `cargo add html5lib-parser`, or add the line by hand:
+
+```toml
+[dependencies]
+html5lib-parser = "0.1"
+```
+
+The crate has no dependencies, so this pulls nothing else in.
+
+### Parse a page
+
+The parser writes into a tree that you own. Implement `TreeSink` for that tree,
+then call one function:
 
 ```rust
 use html5lib_parser::{parse_into, ParseOptions};
 
-// `MyTree` implements TreeSink: it creates nodes, attaches them, and reads
-// names, attributes and text back for the parser.
-let tree = parse_into(MyTree::default(), "<p id=x>hi", ParseOptions::default());
+let tree = parse_into(MyTree::new(), "<h1 id=title>Hi</h1><p>One", ParseOptions::default());
 ```
 
-A complete sink is in `tests/generic_sink.rs`: it keeps nodes in a `Vec` and has
-no dependency at all.
+`parse_into` takes the sink, the input text and the options, and gives the sink
+back with the document in it. The parser never allocates a document of its own.
 
-Parsing with scripts takes a hook. The hook receives the tree and the script
-source, and returns the text that `document.write` would add:
+A full sink that you can copy is in `examples/tags.rs`: about 200 lines, nodes in
+a `Vec`, and a `print` that shows the tree it built. Run it with:
+
+```sh
+cargo run --example tags
+```
+
+It prints:
+
+```text
+a whole page:
+  html
+    head
+    body
+      h1
+      p
+```
+
+`tests/generic_sink.rs` is a second sink, written as a test.
+
+### Read the result
+
+Everything comes back through the trait, so your tree answers in its own types:
+
+```rust
+// The element name and its namespace.
+if let Some(name) = tree.element_name(node) {
+    println!("{name}");
+}
+
+// One attribute by name, and all of them.
+let id = tree.attribute(node, "id");
+for (prefix, name, value) in tree.attributes(node) {
+    println!("{prefix:?} {name}={value}");
+}
+
+// A text node holds its text; a parent holds its children.
+let text = tree.text(node);
+for child in tree.children(node) {
+    println!("{child:?}");
+}
+```
+
+### Parse the content of an element
+
+`parse_fragment_into` parses text as the inside of one element, the way the
+`innerHTML` setter does. The context is a tag name, and a namespace prefix when
+the element is not HTML:
+
+```rust
+use html5lib_parser::{parse_fragment_into, ParseOptions};
+
+let tree = parse_fragment_into(MyTree::new(), "<li>one<li>two", "ul", ParseOptions::default());
+```
+
+### Turn scripting on
+
+`ParseOptions` has one field, `scripting`. It is off by default. With scripting
+on, a `noscript` element holds raw text; with it off, its children are parsed as
+markup.
+
+### Run scripts
+
+The parser never runs a script itself. It calls a hook at the end tag of a
+`script` element, and tokenizes the text the hook returns, which is what
+`document.write` would add:
 
 ```rust
 use html5lib_parser::{parse_into_with_scripts, ParseOptions, ScriptRunner};
@@ -111,7 +185,23 @@ impl ScriptRunner<MyTree> for MyRunner {
         None
     }
 }
+
+let mut runner = MyRunner;
+let tree = parse_into_with_scripts(
+    MyTree::new(),
+    "<script>document.write('<b>hi</b>')</script>",
+    ParseOptions::default(),
+    &mut runner,
+);
 ```
+
+### Entry points
+
+| Function | What it parses |
+|---|---|
+| `parse_into` | A whole document, with no script hook |
+| `parse_into_with_scripts` | A whole document, and runs its `script` elements through the hook |
+| `parse_fragment_into` | The content of one element, as `innerHTML` reads it |
 
 ## The `TreeSink` trait
 

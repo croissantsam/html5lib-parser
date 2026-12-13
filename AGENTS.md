@@ -284,7 +284,9 @@ cargo doc --no-deps
 ```
 
 `cargo test` runs three things: the tokenizer unit tests, `tests/generic_sink.rs`
-and `tests/wpt.rs`. The last one runs the html5lib tree construction cases from
+and `tests/wpt.rs`. `examples/tags.rs` is the sink a reader copies first: it is a
+whole `TreeSink` in one file, and `cargo run --example tags` prints the tree it
+builds. Keep it compiling and keep its output matching the README. The last one runs the html5lib tree construction cases from
 `tests/tree-construction`, which are copied unchanged from WPT. The revision is
 in `tests/tree-construction/WPT-REVISION`, the test counts it, and 14 cases that
 need a JavaScript engine are skipped and counted. A change to the case files is
