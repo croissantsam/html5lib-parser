@@ -58,7 +58,9 @@ jobs:
         run: |
           # The registry is the reference: a published version never changes.
           # `Cargo.toml` can be ahead of it, when a version is chosen by hand.
-          latest="$(curl -fsS "https://crates.io/api/v1/crates/$CRATE" |
+          # crates.io refuses a request with no user agent.
+          latest="$(curl -fsS -A "html5lib-parser-ci (https://github.com/croissantsam/html5lib-parser)" \
+            "https://crates.io/api/v1/crates/$CRATE" |
             jq -r '.crate.max_version // empty' || true)"
           declared="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)"
           if [ -z "$latest" ]; then
@@ -89,7 +91,8 @@ jobs:
           next="${{ steps.version.outputs.next }}"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add Cargo.toml Cargo.lock
+          # The lock file of a library is not tracked, so only the manifest moves.
+          git add Cargo.toml
           git commit -m "release: v$next"
           git push origin HEAD:main
           git tag "v$next"
