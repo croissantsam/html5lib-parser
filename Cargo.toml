@@ -1,0 +1,28 @@
+[package]
+name = "html5lib-parser"
+description = "An HTML5 tokenizer and tree builder that writes into a tree sink."
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.75"
+license = "MIT"
+repository = "https://github.com/croissantsam/html5lib-parser"
+readme = "README.md"
+keywords = ["html", "html5", "parser", "html5lib", "tree"]
+categories = ["parser-implementations", "web-programming"]
+include = [
+    "/src",
+    "/tests/generic_sink.rs",
+    "/tests/wpt.rs",
+    "/tests/support",
+    "/tests/tree-construction",
+    "/README.md",
+    "/LICENSE",
+    "/AGENTS.md",
+]
+
+[lints.rust]
+missing_docs = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+all = "warn"

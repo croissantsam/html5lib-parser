@@ -1,0 +1,118 @@
+# html5lib-parser
+
+An HTML5 tokenizer and tree builder in Rust. It follows the HTML specification
+for tokenization and tree construction, and it runs the html5lib tree
+construction cases of the Web Platform Tests.
+
+The parser has no dependencies and holds no document type. It writes into any
+tree that implements the `TreeSink` trait, so you can fill your own DOM, an
+arena, or the document of a browser engine.
+
+## Status
+
+- 1,973 html5lib tree construction cases, in 62 case files, copied unchanged
+  from WPT revision `3d7a5a5` into `tests/tree-construction`. 1,959 of them pass
+  in `cargo test`: for each case the parser builds a tree and compares the dump,
+  exactly as WPT's own harness does.
+- The other 14 cases are marked `#script-on`. They need a JavaScript engine to
+  run the script in their input, which this crate does not have, so the test
+  skips them and counts them.
+- Fragment parsing, the scripting flag, SVG and MathML content, tables,
+  templates, and the adoption agency algorithm are implemented.
+- Three parts are missing: the `select` insertion mode of the full
+  specification, the template insertion mode for table markup, and the full
+  named character reference table.
+- **Do not parse hostile or untrusted pages with this crate yet.** The missing
+  parts are not a defense; they are a gap in the tree the parser builds.
+
+## Performance
+
+The parser is benchmarked against `html5ever`, `scraper` and `html5gum` on the
+same input, in `benches/html/` of the repository. On one Apple M4 machine, a
+release build:
+
+| Input | Throughput | vs `html5ever` | Kept memory | vs `html5ever` |
+|---|---:|---:|---:|---:|
+| 200 real documents | 279 MB/s | 1.6x faster | — | — |
+| article page, 67 KiB | 62 MB/s | 1.05x faster | 715 KiB | 45% less |
+| misnested formatting | 46 MB/s | 1.3x faster | 1301 KiB | 27% less |
+| table, 319 KiB | 60 MB/s | 1.1x faster | 5222 KiB | 19% less |
+| 500 levels of nesting | 13 MB/s | 4% slower | 172 KiB | 30% less |
+
+A node of the document this crate writes into is 72 bytes, and the parse of
+500 levels of nesting is within 5 percent of `html5ever`, so the cost of a
+deeper document comes from the tree construction rules, not from the tree.
+
+Run `cargo run --release` and `cargo run --release mem` in `benches/html/` to
+compare on your own machine.
+
+## Tests
+
+```sh
+cargo test
+```
+
+`tests/generic_sink.rs` parses into a tree that is not the DOM.
+`tests/wpt.rs` runs the WPT cases: it reads `tests/tree-construction/*.dat`,
+parses each input into a small vector tree of its own (`tests/support/tree.rs`)
+and compares the dump with the expected tree of the case. The test fails when
+one case differs, and it names the case file, the case number and the first
+lines that differ.
+
+The case files are read-only upstream data. Do not edit them: record a known
+failure instead, or fix the parser.
+
+## Use
+
+Implement `TreeSink` for your tree, then parse:
+
+```rust
+use html5lib_parser::{parse_into, ParseOptions};
+
+// `MyTree` implements TreeSink: it creates nodes, attaches them, and reads
+// names, attributes and text back for the parser.
+let tree = parse_into(MyTree::default(), "<p id=x>hi", ParseOptions::default());
+```
+
+A complete sink is in `tests/generic_sink.rs`: it keeps nodes in a `Vec` and has
+no dependency at all.
+
+Parsing with scripts takes a hook. The hook receives the tree and the script
+source, and returns the text that `document.write` would add:
+
+```rust
+use html5lib_parser::{parse_into_with_scripts, ParseOptions, ScriptRunner};
+
+struct MyRunner;
+
+impl ScriptRunner<MyTree> for MyRunner {
+    fn run_script(&mut self, tree: &mut MyTree, source: &str) -> Option<String> {
+        // Run `source` against `tree`, and return the written text.
+        None
+    }
+}
+```
+
+## The `TreeSink` trait
+
+The trait is the whole interface between the parser and a tree:
+
+- create: `create_element`, `create_text`, `create_comment`, `create_doctype`,
+  `create_processing_instruction`, `create_contents`
+- change: `append_child`, `append_text`, `insert_before`, `remove_child`,
+  `set_attribute`
+- read: `root`, `parent`, `children`, `element_name`, `element_namespace`,
+  `attribute`, `attributes`, `text`, `is_doctype`, `is_contents`
+
+A handle is a `Copy + Eq` type that you choose: a node identifier, an index, or
+a pointer. A sink that refuses an operation returns `false`, and the parser
+drops that operation, because HTML parsing is error tolerant.
+
+## Namespaces
+
+The crate has its own `Namespace` (`Html`, `Svg`, `MathMl`), so it does not
+depend on your node types. Convert it in your sink.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
