@@ -8,7 +8,7 @@
 
 use std::borrow::Cow;
 
-use super::{lowercased, scan_until, skip_whitespace, tag_end, Tokenizer};
+use super::{Tokenizer, lowercased, scan_until, skip_whitespace, tag_end};
 use crate::character_references::decode_attribute_references;
 use crate::raw_text::raw_text_for;
 use crate::token::Token;

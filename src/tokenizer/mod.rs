@@ -9,7 +9,7 @@ mod tag;
 use std::borrow::Cow;
 
 use crate::character_references::decode_character_references;
-use crate::raw_text::{find_raw_end, RawText, RawTextEnd};
+use crate::raw_text::{RawText, RawTextEnd, find_raw_end};
 use crate::token::Token;
 
 /// Streaming HTML tokenizer over decoded UTF-8 text.
@@ -298,7 +298,7 @@ impl<'a> Tokenizer<'a> {
             Some(prefix) if prefix.eq_ignore_ascii_case(keyword) => rest[keyword.len()..]
                 .chars()
                 .next()
-                .map_or(true, |character| {
+                .is_none_or(|character| {
                     // A quoted identifier may follow the keyword with no space.
                     character.is_ascii_whitespace()
                         || character == '>'

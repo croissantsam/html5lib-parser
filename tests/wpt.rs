@@ -14,8 +14,8 @@ mod support;
 
 use std::path::{Path, PathBuf};
 
-use html5lib_parser::{parse_fragment_into, parse_into, ParseOptions};
-use support::dat::{parse_dat, Case, Scripting};
+use html5lib_parser::{ParseOptions, parse_fragment_into, parse_into};
+use support::dat::{Case, Scripting, parse_dat};
 use support::dump::dump;
 use support::tree::TestTree;
 

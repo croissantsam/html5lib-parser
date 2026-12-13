@@ -39,5 +39,5 @@ mod tree_builder;
 
 pub use sink::{Namespace, TreeSink};
 pub use tree_builder::{
-    parse_fragment_into, parse_into, parse_into_with_scripts, ParseOptions, ScriptRunner,
+    ParseOptions, ScriptRunner, parse_fragment_into, parse_into, parse_into_with_scripts,
 };

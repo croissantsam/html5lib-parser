@@ -126,7 +126,7 @@ fn build_case(sections: &mut HashMap<String, String>) -> Case {
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_dat, Scripting};
+    use super::{Scripting, parse_dat};
 
     #[test]
     fn splits_cases_and_keeps_sections() {

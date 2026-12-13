@@ -12,8 +12,8 @@
 
 use std::borrow::Cow;
 
-use super::rules::is_special;
 use super::TreeSink;
+use super::rules::is_special;
 use super::{Mode, TreeBuilder};
 use crate::token::{Attributes, Token};
 

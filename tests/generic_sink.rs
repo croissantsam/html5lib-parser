@@ -3,7 +3,7 @@
 //! A caller can provide its own `TreeSink`, so the parser does not force a
 //! document type on the project that uses it.
 
-use html5lib_parser::{parse_into, Namespace, ParseOptions, TreeSink};
+use html5lib_parser::{Namespace, ParseOptions, TreeSink, parse_into};
 
 /// One node of a small tree that is not the DOM.
 #[derive(Debug)]

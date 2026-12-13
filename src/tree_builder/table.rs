@@ -6,8 +6,8 @@
 
 use std::borrow::Cow;
 
-use super::rules::{is_whitespace, split_leading_whitespace};
 use super::TreeSink;
+use super::rules::{is_whitespace, split_leading_whitespace};
 use super::{Mode, TreeBuilder};
 use crate::token::Token;
 

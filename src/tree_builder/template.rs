@@ -165,7 +165,7 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
         let template = nearest("template");
         let table = nearest("table");
         if let Some(template) = template {
-            if table.map_or(true, |table| template > table) {
+            if table.is_none_or(|table| template > table) {
                 let contents = self.template_contents(self.open[template])?;
                 return Some((contents, None));
             }

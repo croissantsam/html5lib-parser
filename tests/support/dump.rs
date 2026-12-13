@@ -105,7 +105,7 @@ fn walk(tree: &TestTree, node: usize, depth: usize, lines: &mut Vec<String>) {
 #[cfg(test)]
 mod tests {
     use super::dump;
-    use html5lib_parser::{parse_fragment_into, parse_into, ParseOptions};
+    use html5lib_parser::{ParseOptions, parse_fragment_into, parse_into};
 
     use crate::support::tree::TestTree;
 

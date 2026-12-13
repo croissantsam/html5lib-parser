@@ -4,8 +4,8 @@
 //! `html` element, and other content returns to the body rules. `</html>` then
 //! moves to the after after body mode, where a comment belongs to the document.
 
-use super::rules::is_whitespace;
 use super::TreeSink;
+use super::rules::is_whitespace;
 use super::{Mode, TreeBuilder};
 use crate::token::Token;
 

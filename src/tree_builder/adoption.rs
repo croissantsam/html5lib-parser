@@ -10,9 +10,9 @@
 //! current node last. The specification describes the same stack from the other
 //! end, so a node "below" another node here means a larger index.
 
-use super::rules::is_special;
 use super::TreeBuilder;
 use super::TreeSink;
+use super::rules::is_special;
 use std::borrow::Cow;
 
 /// Maximum number of outer loop passes, as the specification requires.
@@ -179,7 +179,7 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
             .iter()
             .enumerate()
             .skip(formatting_index + 1)
-            .find(|(_, &node)| self.element_name(node).is_some_and(is_special))
+            .find(|&(_, &node)| self.element_name(node).is_some_and(is_special))
             .map(|(index, _)| index)
     }
 

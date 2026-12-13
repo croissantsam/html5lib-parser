@@ -7,7 +7,7 @@
 //! cargo run --example tags
 //! ```
 
-use html5lib_parser::{parse_fragment_into, parse_into, Namespace, ParseOptions, TreeSink};
+use html5lib_parser::{Namespace, ParseOptions, TreeSink, parse_fragment_into, parse_into};
 
 /// One node of the example tree.
 ///
