@@ -237,8 +237,8 @@ claim full HTML support.
 ## The benchmark
 
 `bench/` is a separate Cargo workspace that compares this crate with `html5ever`,
-`scraper` and `html5gum`. It is not a workspace member and it is not part of a
-release build. It parses into `bench/src/tree.rs`, a compact arena tree of 72-byte
+`scraper` and `html5gum`. It is not a workspace member, it is not part of a
+release build, and a published package does not carry it. It parses into `bench/src/tree.rs`, a compact arena tree of 72-byte
 nodes, so the numbers show the parser and a tree of that shape. Keep the tree
 small: a wider node is a real memory cost on a page.
 
