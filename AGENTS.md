@@ -245,7 +245,15 @@ claim full HTML support.
 `scraper` and `html5gum`. It is not a workspace member, it is not part of a
 release build, and a published package does not carry it. It parses into `bench/src/tree.rs`, a compact arena tree of 72-byte
 nodes, so the numbers show the parser and a tree of that shape. Keep the tree
-small: a wider node is a real memory cost on a page.
+small: a wider node is a real memory cost on a page. A node stays at 72 bytes
+and a test holds it there.
+
+An element or attribute name is interned in one table of the thread, 1,024
+slots, which starts again empty when it fills. A change to that table must keep
+three things: the table never grows past its capacity, a name is a single `Rc`
+shared by every node that uses it, and the benchmark still reports the same
+numbers. `cargo run --release allocs` counts the allocator calls per input and
+shows whether a change lowered them.
 
 ```sh
 cd bench

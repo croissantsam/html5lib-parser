@@ -34,19 +34,20 @@ keeps the least memory:
 
 | Input | Throughput | vs `html5ever` | vs `scraper` | Kept memory | vs `html5ever` |
 |---|---:|---:|---:|---:|---:|
-| 1,973 WPT cases | 0.72 us a case | 1.9x faster | 1.7x faster | 1671 KiB for the suite | 37% less |
-| 200 real pages | 361 MB/s | 2.0x faster | 2.0x faster | — | — |
-| article page, 67 KiB | 93 MB/s | 1.5x faster | 1.3x faster | 711 KiB | 45% less |
-| misnested formatting | 65 MB/s | 1.8x faster | 1.5x faster | 1301 KiB | 27% less |
-| table, 319 KiB | 88 MB/s | 1.6x faster | 1.3x faster | 5222 KiB | 19% less |
-| 500 levels of nesting | 21 MB/s | 1.4x faster | 1.4x faster | 172 KiB | 30% less |
+| 1,973 WPT cases | 0.62 us a case | 2.1x faster | 2.1x faster | 1637 KiB for the suite | 38% less |
+| 200 real pages | 373 MB/s | 2.1x faster | 2.0x faster | — | — |
+| article page, 67 KiB | 97 MB/s | 1.6x faster | 1.3x faster | 718 KiB | 44% less |
+| misnested formatting | 69 MB/s | 2.0x faster | 1.7x faster | 1293 KiB | 28% less |
+| table, 319 KiB | 92 MB/s | 1.7x faster | 1.4x faster | 5179 KiB | 20% less |
+| 500 levels of nesting | 21 MB/s | 1.5x faster | 1.4x faster | 167 KiB | 32% less |
 
 `html5gum` tokenizes faster than this parser parses, but it builds no tree: it
 is the measure of the tokenizer alone, not a rival.
 
 The benchmark parses into a tree of its own (`bench/src/tree.rs`), a vector of
-72-byte nodes with names in `Box<str>` and children in a vector, because the
-crate writes into any `TreeSink`. A wider tree costs more memory.
+72-byte nodes with names shared through a table of the thread and children in a
+vector, because the crate writes into any `TreeSink`. A wider tree costs more
+memory.
 
 Run `cargo run --release`, `cargo run --release mem` and `cargo run --release
 tree` in `bench/` to compare on your own machine.

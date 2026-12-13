@@ -35,9 +35,14 @@ Versions: `html5ever` 0.40.1, `markup5ever_rcdom` 0.40.1, `scraper` 0.29.0,
 ## The tree the crate parses into
 
 `src/tree.rs` is a tree of the shape a browser document has: nodes in a vector,
-names in `Box<str>`, attributes behind one box, children in a vector, and a text
-node is a `String` that grows in place. The crate writes only through its
-`TreeSink` trait, so the benchmark can use this tree and no browser document.
+names shared through one table of the thread, attributes behind one box,
+children in a vector, and a text node is a `String` that grows in place. The
+crate writes only through its `TreeSink` trait, so the benchmark can use this
+tree and no browser document.
+
+A name is interned in one table of 1,024 slots: a page repeats a few dozen
+names, so an element pays a hash and a compare instead of an allocation. The
+table holds 16 KiB, starts again empty when it fills, and never grows past that.
 
 A node of it is 72 bytes, and the memory numbers below are the parse with this
 tree alive. A tree with wider nodes costs more; the point of these numbers is
@@ -89,27 +94,27 @@ Apple M4, rustc 1.97.1, 2026-12-13. MB/s, higher is better.
 
 | Workload | html5lib-parser | html5ever + rcdom | scraper | html5gum (tokens) |
 |---|---:|---:|---:|---:|
-| WPT cases, MB/s | **55.1** | 29.4 | 31.4 | 89.5 |
-| WPT cases, us per case | **0.72** | 1.35 | 1.26 | 0.44 |
-| WPT dom corpus | **361.2** | 176.8 | 182.3 | 301.3 |
-| article | **92.9** | 61.0 | 73.5 | 123.4 |
-| adoption agency | **64.8** | 35.4 | 42.1 | 86.1 |
-| table | **87.5** | 55.7 | 65.9 | 112.2 |
-| nested (depth 500) | **21.2** | 15.1 | 15.4 | 109.6 |
+| WPT cases, MB/s | **64.4** | 29.6 | 31.1 | 87.2 |
+| WPT cases, us per case | **0.62** | 1.34 | 1.27 | 0.45 |
+| WPT dom corpus | **373.1** | 179.5 | 187.6 | 306.7 |
+| article | **96.6** | 60.4 | 72.4 | 121.7 |
+| adoption agency | **69.1** | 34.4 | 41.7 | 82.0 |
+| table | **92.5** | 54.8 | 64.7 | 109.2 |
+| nested (depth 500) | **21.4** | 14.7 | 15.4 | 104.7 |
 
 What the numbers say:
 
 - On the WPT cases, the work the project is held to, the parser handles a case
-  in 0.72 us against 1.35 us for `html5ever` and 1.26 us for `scraper`: 1.8 to
-  1.9 times faster than both.
-- On the real pages of the WPT corpus it is 2.0 times faster than both.
-- On misnested formatting it is 1.8 times faster, on a table 1.6 times and on
-  deep nesting 1.4 times faster than `html5ever`.
-- On an article-shaped page it is 1.5 times faster than `html5ever` and 1.26
-  times faster than `scraper`, which used to be ahead there.
+  in 0.62 us against 1.34 us for `html5ever` and 1.27 us for `scraper`: 2.1 times
+  faster than both.
+- On the real pages of the WPT corpus it is 2.1 times faster than both.
+- On misnested formatting it is 2.0 times faster, on a table 1.7 times and on
+  deep nesting 1.5 times faster than `html5ever`.
+- On an article-shaped page it is 1.6 times faster than `html5ever` and 1.3
+  times faster than `scraper`.
 - `html5gum` tokenizes 1.3 times faster than this parser parses an article, and
-  1.6 times faster on the cases, but it builds no tree: the tree construction
-  is still most of the work. On the corpus it is slower than the full parse.
+  1.4 times faster on the cases, but it builds no tree: the tree building is
+  still most of the work. On the corpus it is slower than the full parse.
 
 ## Memory
 
@@ -125,8 +130,12 @@ and the peak during the parse. Lower is better.
 | nested (16 KiB) | **171.9** | **180.0** | 246.9 | 279.5 | 256.1 | 288.7 |
 
 The WPT row is the whole suite at once: every case is parsed and every tree
-stays alive, so it is the memory of a run of the suite. That is 0.85 KiB a case
+stays alive, so it is the memory of a run of the suite. That is 0.83 KiB a case
 against 1.33 for `html5ever` and 1.45 for `scraper`.
+
+The name table counts once per run, which is why the article row went up by
+about 7 KiB when names became shared: a single page pays the 16 KiB table and
+gets little back, while a run of many pages gets the names for free.
 
 The crate keeps 19 to 45 percent less than `html5ever` on the other inputs, and
 less than `scraper` everywhere. Three choices carry most of it:
@@ -146,9 +155,9 @@ that a browser runs all the time.
 
 | Tree | nodes | bytes per node | attribute ns | children ns | insert ns | remove ns |
 |---|---:|---:|---:|---:|---:|---:|
-| html5lib-parser | 14,736 | **116.1** | **3.3** | **1.0** | **1.1** | 1.7 |
-| html5ever + rcdom | 14,269 | 184.4 | 3.6 | 1.1 | 36.0 | 45.7 |
-| scraper | 14,681 | 199.6 | 9.7 | 1.3 | 5.2 | **1.2** |
+| html5lib-parser | 14,736 | **113.0** | **3.2** | **0.9** | **1.5** | 1.7 |
+| html5ever + rcdom | 14,269 | 184.4 | 3.6 | 1.1 | 25.0 | 22.4 |
+| scraper | 14,681 | 199.6 | 8.9 | 1.3 | 5.0 | **1.1** |
 
 The three trees make about the same number of nodes, so the number to read is
 the bytes per node: the parser's tree is 37 percent smaller than `RcDom` and 42
@@ -162,10 +171,10 @@ The operations, each with the tree's own primitive:
 - **remove**: take that node out again, and put it back each round.
 
 The bench tree wins four of the five numbers. Its nodes sit in one vector, so a
-write lands in a warm cache line: `RcDom` pays 36 ns for the same insert because
-every node is a separate `Rc` allocation. The attribute read compares the bytes
-first and folds case only when they differ, which now beats `RcDom`'s interned
-names by a hair.
+write lands in a warm cache line: `RcDom` pays 25 ns for the same insert because
+every node is a separate `Rc` allocation. A name is shared like `RcDom` shares
+its names, and the attribute read compares the bytes first and folds case only
+when they differ.
 
 `remove` is the one number another tree wins. scraper's tree keeps children in a
 linked list, so taking one out is constant time, while this tree removes from a
@@ -190,18 +199,22 @@ pass has warmed the allocator.
 
 | Workload | html5lib-parser | html5ever + rcdom | scraper |
 |---|---:|---:|---:|
-| WPT cases | 24.3 | 21.6 | 9.8 |
-| WPT dom corpus | 121.0 | 83.0 | 40.3 |
-| article | 20,850 | 12,711 | 1,502 |
-| adoption agency | 26,036 | 18,070 | 32 |
-| table | 112,042 | 68,190 | 23 |
-| nested | 5,029 | 3,034 | 26 |
+| WPT cases | **15.5** | 21.6 | 9.8 |
+| WPT dom corpus | 92.2 | 83.0 | 40.3 |
+| article | 17,442 | 12,711 | 1,502 |
+| adoption agency | **18,032** | 18,070 | 32 |
+| table | 90,037 | 68,190 | 23 |
+| nested | 3,526 | 3,034 | 26 |
 
-This is not a column the crate wins: `html5ever` interns names and scraper's
-tree takes one block for the whole document, while this tree gives each node its
-own allocation. It is here to explain the speed. Borrowing text and names from
-the input, instead of copying each into a `String`, took the article from 34,526
-calls to 20,850 and 40 percent of its time with it.
+Two changes brought the article down from 34,526 calls to 17,442, and with it
+from 62 to 97 MB/s. A token borrows its text and its names from the input
+instead of copying them into a `String`. An element name is then shared through
+the table of the thread instead of being allocated for every element, which also
+brings the WPT cases under `html5ever`, 15.5 calls against 21.6.
+
+The column is still not one the crate wins outright: scraper's tree takes one
+block for the whole document, and `html5ever` needs fewer calls per article. It
+is here to explain the speed.
 
 ## Deep nesting## Deep nesting
 
