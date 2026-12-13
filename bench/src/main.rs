@@ -25,8 +25,8 @@ mod tree_bench;
 mod dat;
 
 use html5ever::tendril::TendrilSink;
-use html5ever::{parse_document, ParseOpts};
-use html5lib_parser::{parse_into, ParseOptions};
+use html5ever::{ParseOpts, parse_document};
+use html5lib_parser::{ParseOptions, parse_into};
 use markup5ever_rcdom::RcDom;
 use tree::Tree;
 

@@ -20,8 +20,8 @@ use std::hint::black_box;
 use std::time::Instant;
 
 use html5ever::tendril::TendrilSink;
-use html5ever::{parse_document, ParseOpts};
-use html5lib_parser::{parse_into, ParseOptions, TreeSink};
+use html5ever::{ParseOpts, parse_document};
+use html5lib_parser::{ParseOptions, TreeSink, parse_into};
 use markup5ever_rcdom::{Handle, Node, NodeData, RcDom};
 use scraper::Html as ScraperHtml;
 use scraper::Node as ScraperNode;

@@ -2,7 +2,9 @@
 name = "html-bench"
 description = "Benchmark of html5lib-parser against other Rust HTML parsers."
 version = "0.0.0"
-edition = "2021"
+edition = "2024"
+# The same minimum as the crate, so clippy does not suggest `let` chains.
+rust-version = "1.85"
 publish = false
 
 # A separate workspace: the benchmark is not part of the crate build.
