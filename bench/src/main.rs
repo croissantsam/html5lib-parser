@@ -17,6 +17,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 mod tree;
+mod tree_bench;
 
 // The case reader of the WPT test, so the bench reads the same files the same
 // way as `tests/wpt.rs`.
@@ -441,6 +442,41 @@ fn report_suite_memory(workload: &Workload) {
     }
 }
 
+/// Reports the cost of each tree on the cases: nodes, bytes and four
+/// operations.
+fn report_tree_cost(workload: &Workload) {
+    if workload.inputs.is_empty() {
+        return;
+    }
+    let cases = &workload.inputs;
+    let reports = tree_bench::run(cases);
+    // The bytes that each tree keeps for the whole suite come from the memory
+    // report, so the two numbers agree.
+    let kept = [
+        suite_memory_ours(cases).0,
+        suite_memory_html5ever(cases).0,
+        suite_memory_scraper(cases).0,
+    ];
+    println!("\n## {} tree cost ({} cases)", workload.name, cases.len());
+    println!();
+    println!(
+        "| Tree | nodes | bytes per node | attribute ns | children ns | insert ns | remove ns |"
+    );
+    println!("|---|---:|---:|---:|---:|---:|---:|");
+    for (report, kept) in reports.iter().zip(kept) {
+        println!(
+            "| {} | {} | {:.1} | {:.1} | {:.1} | {:.1} | {:.1} |",
+            report.parser,
+            report.nodes,
+            kept as f64 / report.nodes as f64,
+            report.attribute,
+            report.children,
+            report.insert,
+            report.remove
+        );
+    }
+}
+
 /// Returns the directory of real pages for the corpus workload.
 ///
 /// `BENCH_CORPUS` wins. Otherwise the checkout of the engine project, which
@@ -507,6 +543,11 @@ fn main() {
     ];
 
     let only = std::env::args().nth(1);
+    if only.as_deref() == Some("tree") {
+        // The first workload is the WPT suite; the tree report is about it.
+        report_tree_cost(&workloads[0]);
+        return;
+    }
     if only.as_deref() == Some("mem") {
         for workload in &workloads {
             report_memory(workload);

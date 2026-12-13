@@ -65,6 +65,31 @@ impl Tree {
         tree
     }
 
+    /// Returns the number of nodes, the document root included.
+    pub fn len(&self) -> usize {
+        self.nodes.len()
+    }
+
+    /// Returns the children of one node, in tree order.
+    pub fn children_of(&self, node: u32) -> &[u32] {
+        match self.node(node) {
+            Some(node) => &node.children,
+            None => &[],
+        }
+    }
+
+    /// Returns the local name of the first attribute of an element.
+    pub fn first_attribute_name(&self, node: u32) -> Option<&str> {
+        match self.node(node).map(|node| &node.data) {
+            Some(Data::Element(element)) => element
+                .attributes
+                .as_deref()
+                .and_then(|attributes| attributes.first())
+                .map(|attribute| attribute.name.as_ref()),
+            _ => None,
+        }
+    }
+
     fn push(&mut self, data: Data) -> u32 {
         self.nodes.push(Node {
             data,

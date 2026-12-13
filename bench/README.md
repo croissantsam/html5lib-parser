@@ -8,6 +8,7 @@ when it has no tree.
 cd bench
 cargo run --release                       # every workload, speed
 cargo run --release mem                   # memory kept and peak, by parser
+cargo run --release tree                  # nodes, bytes and operations of each tree
 cargo run --release nested                # one workload, by name
 BENCH_DEPTH=1000 cargo run --release nested
 BENCH_PARSER=html5lib-parser cargo run --release article   # one parser only
@@ -131,6 +132,44 @@ less than `scraper` everywhere. Three choices carry most of it:
 - Appending a child does not walk up the tree to look for a cycle when the child
   has no children, which is the case for every element the parser makes.
 - Text is one `String` per run, and adjacent runs grow it in place.
+
+## The tree itself
+
+A parse builds a tree, and the tree is part of what a page costs. This mode
+measures the trees alone on the 1,973 WPT cases: how many nodes each one makes,
+the bytes it keeps for the whole suite divided by the nodes, and four operations
+that a browser runs all the time.
+
+| Tree | nodes | bytes per node | attribute ns | children ns | insert ns | remove ns |
+|---|---:|---:|---:|---:|---:|---:|
+| html5lib-parser | 14,736 | **116.1** | 5.2 | **0.9** | **1.5** | 1.7 |
+| html5ever + rcdom | 14,269 | 184.4 | **4.7** | 1.2 | 30.7 | 27.8 |
+| scraper | 14,681 | 199.6 | 9.5 | 1.3 | 5.1 | **1.2** |
+
+The three trees make about the same number of nodes, so the number to read is
+the bytes per node: the parser's tree is 37 percent smaller than `RcDom` and 42
+percent smaller than scraper's, which is the same gap the memory table shows.
+
+The operations, each with the tree's own primitive:
+
+- **attribute**: find an attribute by name on an element that has it.
+- **children**: walk the children of a node.
+- **insert**: put a node before the first child of a parent.
+- **remove**: take that node out again, and put it back each round.
+
+The trees are not equally good at all four. The bench tree wins insert and
+remove because its nodes sit in one vector, so a write goes to a warm cache
+line; `RcDom` pays about 30 ns for the same insert because every node is a
+separate `Rc` allocation, and the walk jumps between them. scraper, an arena
+too, is close to the bench tree for insert, and wins remove.
+
+Read the nanosecond columns with care: they come from the median of five
+batches of 50 milliseconds, and they still move by 10 to 30 percent between
+runs, more than the byte columns.
+
+What this mode does not measure: selector matching, serialization, script
+access, or the DOM API a page sees. It measures the shape of the tree and four
+basic operations.
 
 ## Deep nesting
 

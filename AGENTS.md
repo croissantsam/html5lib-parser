@@ -246,7 +246,14 @@ small: a wider node is a real memory cost on a page.
 cd bench
 cargo run --release        # speed
 cargo run --release mem    # memory kept and peak
+cargo run --release tree   # nodes, bytes and the operations of each tree
 ```
+
+`bench/src/tree_bench.rs` measures the tree alone on the WPT cases: nodes,
+bytes per node, and the cost of reading an attribute, walking children,
+inserting before and removing. Each tree uses its own primitive, which is the
+cost its user pays. Keep the four operations the same for all three when you
+change it, or the table stops comparing the same work.
 
 ## Dependencies
 
