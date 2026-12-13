@@ -275,6 +275,13 @@ None. This crate must stay free of document, engine, shell and FFI crates: the
 live in `zip-dom`. Never depend on `zip-engine`,
 `zip-ffi` or shell code.
 
+## Minimum Rust
+
+`Cargo.toml` says `edition = "2024"` and `rust-version = "1.85"`, and the
+benchmark states the same minimum. An older compiler stops with
+`error: edition 2024 requires rustc 1.85 or newer`, before the crate builds.
+Raise the two lines together, and say the new number in the README.
+
 ## Tests
 
 ```sh
@@ -286,7 +293,9 @@ cargo doc --no-deps
 `cargo test` runs three things: the tokenizer unit tests, `tests/generic_sink.rs`
 and `tests/wpt.rs`. `examples/tags.rs` is the sink a reader copies first: it is a
 whole `TreeSink` in one file, and `cargo run --example tags` prints the tree it
-builds. Keep it compiling and keep its output matching the README. The last one runs the html5lib tree construction cases from
+builds. Keep it compiling and keep its output matching the README.
+
+`tests/wpt.rs` runs the html5lib tree construction cases from
 `tests/tree-construction`, which are copied unchanged from WPT. The revision is
 in `tests/tree-construction/WPT-REVISION`, the test counts it, and 14 cases that
 need a JavaScript engine are skipped and counted. A change to the case files is

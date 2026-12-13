@@ -91,7 +91,9 @@ Install it with `cargo add html5lib-parser`, or add the line by hand:
 html5lib-parser = "0.1"
 ```
 
-The crate has no dependencies, so this pulls nothing else in.
+The crate has no dependencies, so this pulls nothing else in. It needs Rust 1.85
+or newer, because the crate is edition 2024: an older compiler stops at once
+with `error: edition 2024 requires rustc 1.85 or newer`.
 
 ### Parse a page
 
