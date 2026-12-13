@@ -1,0 +1,415 @@
+//! Benchmark of `html5lib-parser` against other Rust HTML parsers.
+//!
+//! Every parser reads the same input and builds its own tree, or runs its own
+//! tokenizer when it has no tree. The report gives the throughput of each
+//! parser in megabytes of input per second.
+//!
+//! Run it with:
+//!
+//! ```sh
+//! cargo run --release
+//! ```
+
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::hint::black_box;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
+
+mod tree;
+
+use html5ever::tendril::TendrilSink;
+use html5ever::{parse_document, ParseOpts};
+use html5lib_parser::{parse_into, ParseOptions};
+use markup5ever_rcdom::RcDom;
+use tree::Tree;
+
+/// How long one parser runs on one workload, in seconds.
+const RUN_SECONDS: f64 = 2.0;
+
+/// Counts the bytes that are allocated, so the benchmark can report the memory
+/// of a parse.
+struct CountingAllocator;
+
+static CURRENT: AtomicUsize = AtomicUsize::new(0);
+static PEAK: AtomicUsize = AtomicUsize::new(0);
+
+fn count_allocation(size: usize) {
+    let current = CURRENT.fetch_add(size, Ordering::Relaxed) + size;
+    PEAK.fetch_max(current, Ordering::Relaxed);
+}
+
+unsafe impl GlobalAlloc for CountingAllocator {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        let pointer = unsafe { System.alloc(layout) };
+        if !pointer.is_null() {
+            count_allocation(layout.size());
+        }
+        pointer
+    }
+
+    unsafe fn dealloc(&self, pointer: *mut u8, layout: Layout) {
+        CURRENT.fetch_sub(layout.size(), Ordering::Relaxed);
+        unsafe { System.dealloc(pointer, layout) };
+    }
+
+    unsafe fn realloc(&self, pointer: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+        let new_pointer = unsafe { System.realloc(pointer, layout, new_size) };
+        if !new_pointer.is_null() {
+            if new_size >= layout.size() {
+                count_allocation(new_size - layout.size());
+            } else {
+                CURRENT.fetch_sub(layout.size() - new_size, Ordering::Relaxed);
+            }
+        }
+        new_pointer
+    }
+}
+
+#[global_allocator]
+static ALLOCATOR: CountingAllocator = CountingAllocator;
+
+/// One input of the benchmark.
+struct Workload {
+    name: String,
+    inputs: Vec<String>,
+}
+
+impl Workload {
+    fn bytes(&self) -> usize {
+        self.inputs.iter().map(String::len).sum()
+    }
+}
+
+/// One row of the report.
+struct Row {
+    parser: &'static str,
+    megabytes_per_second: f64,
+}
+
+/// Runs `parse` over every input of `workload` and returns the throughput.
+fn measure(workload: &Workload, mut parse: impl FnMut(&str)) -> f64 {
+    // One pass, to warm the caches and to size the iteration count.
+    let start = Instant::now();
+    for input in &workload.inputs {
+        parse(black_box(input.as_str()));
+    }
+    let first = start.elapsed().as_secs_f64().max(1e-6);
+    let iterations = (RUN_SECONDS / first).ceil().max(1.0) as usize;
+
+    let start = Instant::now();
+    for _ in 0..iterations {
+        for input in &workload.inputs {
+            parse(black_box(input.as_str()));
+        }
+    }
+    let elapsed = start.elapsed();
+    let seconds = elapsed.as_secs_f64().max(1e-6);
+    let bytes = (workload.bytes() as f64) * (iterations as f64);
+    bytes / seconds / 1_000_000.0
+}
+
+fn benchmark(workload: &Workload) -> Vec<Row> {
+    // `BENCH_PARSER=html5lib-parser` runs one parser only, which makes a
+    // profiler sample easy to read.
+    let only = std::env::var("BENCH_PARSER").ok();
+    let keep = |name: &str| only.as_ref().is_none_or(|only| only == name);
+    let mut rows = Vec::new();
+
+    if keep("html5lib-parser") {
+        rows.push(Row {
+            parser: "html5lib-parser",
+            megabytes_per_second: measure(workload, |input| {
+                let tree = parse_into(Tree::new(), input, ParseOptions::default());
+                black_box(&tree);
+            }),
+        });
+    }
+    if keep("html5ever + rcdom") {
+        rows.push(Row {
+            parser: "html5ever + rcdom",
+            megabytes_per_second: measure(workload, |input| {
+                let options = ParseOpts::default();
+                let document = parse_document(RcDom::default(), options).one(input);
+                black_box(&document);
+            }),
+        });
+    }
+    if keep("scraper") {
+        rows.push(Row {
+            parser: "scraper",
+            megabytes_per_second: measure(workload, |input| {
+                let document = scraper::Html::parse_document(input);
+                black_box(&document);
+            }),
+        });
+    }
+    // html5gum is a tokenizer only: it builds no tree, so it is a reference and
+    // not a like-for-like competitor.
+    if keep("html5gum (tokens)") {
+        rows.push(Row {
+            parser: "html5gum (tokens)",
+            megabytes_per_second: measure(workload, |input| {
+                let tokenizer = html5gum::Tokenizer::new(input);
+                let mut count = 0_usize;
+                for token in tokenizer {
+                    if token.is_ok() {
+                        count += 1;
+                    }
+                }
+                black_box(count);
+            }),
+        });
+    }
+
+    rows
+}
+
+fn report(workload: &Workload) {
+    let rows = benchmark(workload);
+    let baseline = rows
+        .iter()
+        .find(|row| row.parser == "html5lib-parser")
+        .map(|row| row.megabytes_per_second)
+        .unwrap_or(1.0);
+    println!("\n## {}", workload.name);
+    println!(
+        "{} inputs, {:.1} KiB",
+        workload.inputs.len(),
+        workload.bytes() as f64 / 1024.0
+    );
+    println!();
+    println!("| Parser | MB/s | vs html5lib-parser |");
+    println!("|---|---:|---:|");
+    for row in &rows {
+        println!(
+            "| {} | {:.1} | {:.2}x |",
+            row.parser,
+            row.megabytes_per_second,
+            row.megabytes_per_second / baseline
+        );
+    }
+}
+
+/// Reads every `.html` file below `dir` into memory.
+fn read_corpus(dir: &Path) -> Vec<String> {
+    let mut inputs = Vec::new();
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(current) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&current) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                stack.push(path);
+            } else if path.extension().is_some_and(|ext| ext == "html") {
+                if let Ok(text) = std::fs::read_to_string(&path) {
+                    if !text.is_empty() {
+                        inputs.push(text);
+                    }
+                }
+            }
+        }
+    }
+    inputs.sort();
+    inputs
+}
+
+/// A page shaped like a news article: text, links, lists, images, tables.
+fn article() -> String {
+    let mut html = String::from("<!DOCTYPE html>\n<html><head><meta charset=utf-8>");
+    html.push_str("<title>A long article</title></head><body><div class=page>");
+    for section in 0..40 {
+        html.push_str(&format!(
+            "<section id=s{section}><h2>Section {section}</h2><p>"
+        ));
+        for sentence in 0..12 {
+            html.push_str(&format!(
+                "Text {sentence} with <a href=\"/p/{section}/{sentence}\">a link</a>, \
+                 <em>emphasis</em>, <strong>weight</strong> and <code>code</code>. "
+            ));
+        }
+        html.push_str("</p><ul>");
+        for item in 0..10 {
+            html.push_str(&format!("<li>Item {item} with <b>bold</b> text</li>"));
+        }
+        html.push_str("</ul></section>");
+    }
+    html.push_str("</div></body></html>\n");
+    html
+}
+
+/// Misnested formatting elements: the adoption agency runs on every close.
+fn adoption_agency() -> String {
+    let mut html = String::from("<div>");
+    for _ in 0..2000 {
+        html.push_str("<b><i><u><s>text</b></i></u></s>");
+    }
+    html.push_str("</div>");
+    html
+}
+
+/// A table with many rows and cells.
+fn table() -> String {
+    let mut html = String::from("<table><tbody>");
+    for row in 0..2000 {
+        html.push_str("<tr>");
+        for cell in 0..10 {
+            html.push_str(&format!("<td>r{row}c{cell}</td>"));
+        }
+        html.push_str("</tr>");
+    }
+    html.push_str("</tbody></table>");
+    html
+}
+
+/// Deeply nested elements. The depth comes from `BENCH_DEPTH`, so the scaling
+/// of the parser can be measured.
+fn nested() -> String {
+    let depth: usize = std::env::var("BENCH_DEPTH")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(500);
+    let mut html = String::new();
+    for _ in 0..depth {
+        html.push_str("<div><span><em>");
+    }
+    html.push_str("deep");
+    for _ in 0..depth {
+        html.push_str("</em></span></div>");
+    }
+    html
+}
+
+/// One parser of the memory report: its name and its measuring function.
+type MemoryParser = (&'static str, fn(&str) -> (usize, usize));
+
+/// Runs one parse and returns the bytes it kept, and the peak it reached.
+fn memory_of<R>(input: &str, mut parse: impl FnMut(&str) -> R) -> (usize, usize) {
+    let before = CURRENT.load(Ordering::Relaxed);
+    PEAK.store(before, Ordering::Relaxed);
+    let result = parse(black_box(input));
+    let peak = PEAK.load(Ordering::Relaxed).saturating_sub(before);
+    let kept = CURRENT.load(Ordering::Relaxed).saturating_sub(before);
+    black_box(&result);
+    drop(result);
+    (kept, peak)
+}
+
+fn report_memory(workload: &Workload) {
+    if workload.inputs.len() != 1 {
+        return;
+    }
+    let input = &workload.inputs[0];
+    println!("\n## {} ({} KiB)", workload.name, input.len() / 1024);
+    println!();
+    println!("| Parser | kept | peak |");
+    println!("|---|---:|---:|");
+
+    let parsers: [MemoryParser; 3] = [
+        ("html5lib-parser", |input| {
+            memory_of(input, |input| {
+                parse_into(Tree::new(), input, ParseOptions::default())
+            })
+        }),
+        ("html5ever + rcdom", |input| {
+            memory_of(input, |input| {
+                parse_document(RcDom::default(), ParseOpts::default()).one(input)
+            })
+        }),
+        ("scraper", |input| {
+            memory_of(input, scraper::Html::parse_document)
+        }),
+    ];
+    for (name, measure) in parsers {
+        let (kept, peak) = measure(input);
+        println!(
+            "| {name} | {:.1} KiB | {:.1} KiB |",
+            kept as f64 / 1024.0,
+            peak as f64 / 1024.0
+        );
+    }
+}
+
+/// Returns the directory of real pages for the corpus workload.
+///
+/// `BENCH_CORPUS` wins. Otherwise the checkout of the engine project, which
+/// keeps WPT below `tests/wpt/dom`, is tried.
+fn corpus_directory() -> PathBuf {
+    if let Some(directory) = std::env::var_os("BENCH_CORPUS") {
+        return PathBuf::from(directory);
+    }
+    let candidates = [
+        "../../../../tests/wpt/dom",
+        "../../../tests/wpt/dom",
+        "../../tests/wpt/dom",
+    ];
+    candidates
+        .iter()
+        .map(PathBuf::from)
+        .find(|directory| directory.is_dir())
+        .unwrap_or_else(|| PathBuf::from("tests/wpt/dom"))
+}
+
+fn main() {
+    let mut corpus = read_corpus(&corpus_directory());
+    if corpus.is_empty() {
+        eprintln!("warning: no WPT files found; set BENCH_CORPUS to a directory of .html files");
+    }
+    // Keep the run short: a sample of the corpus is enough for a throughput
+    // number, and the files are parsed one by one.
+    corpus.truncate(200);
+
+    println!("# HTML parser benchmark");
+    println!();
+    println!(
+        "One thread, release build, {RUN_SECONDS} seconds per parser and workload, \
+         best effort on a quiet machine."
+    );
+    println!("Throughput is megabytes of input text per second. Higher is better.");
+    println!("`html5gum` is a tokenizer only: it builds no tree.");
+
+    let workloads = [
+        Workload {
+            name: "WPT dom corpus (200 files)".to_owned(),
+            inputs: corpus,
+        },
+        Workload {
+            name: "article".to_owned(),
+            inputs: vec![article()],
+        },
+        Workload {
+            name: "adoption agency".to_owned(),
+            inputs: vec![adoption_agency()],
+        },
+        Workload {
+            name: "table".to_owned(),
+            inputs: vec![table()],
+        },
+        Workload {
+            name: "nested".to_owned(),
+            inputs: vec![nested()],
+        },
+    ];
+
+    let only = std::env::args().nth(1);
+    if only.as_deref() == Some("mem") {
+        for workload in &workloads {
+            report_memory(workload);
+        }
+        return;
+    }
+    let start = Instant::now();
+    for workload in &workloads {
+        if only
+            .as_ref()
+            .is_some_and(|name| !workload.name.contains(name.as_str()))
+        {
+            continue;
+        }
+        report(workload);
+    }
+    let total: Duration = start.elapsed();
+    println!("\nTotal run: {:.1} s", total.as_secs_f64());
+}

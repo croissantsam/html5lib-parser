@@ -1,3 +1,5 @@
 /target
+/bench/target
+/bench/Cargo.lock
 Cargo.lock
 .DS_Store

@@ -33,18 +33,18 @@ release build:
 
 | Input | Throughput | vs `html5ever` | Kept memory | vs `html5ever` |
 |---|---:|---:|---:|---:|
-| 200 real documents | 279 MB/s | 1.6x faster | — | — |
-| article page, 67 KiB | 62 MB/s | 1.05x faster | 715 KiB | 45% less |
+| 200 real documents | 268 MB/s | 1.6x faster | — | — |
+| article page, 67 KiB | 62 MB/s | 1.06x faster | 711 KiB | 45% less |
 | misnested formatting | 46 MB/s | 1.3x faster | 1301 KiB | 27% less |
-| table, 319 KiB | 60 MB/s | 1.1x faster | 5222 KiB | 19% less |
-| 500 levels of nesting | 13 MB/s | 4% slower | 172 KiB | 30% less |
+| table, 319 KiB | 59 MB/s | 1.07x faster | 5222 KiB | 19% less |
+| 500 levels of nesting | 19 MB/s | 1.4x faster | 172 KiB | 30% less |
 
-A node of the document this crate writes into is 72 bytes, and the parse of
-500 levels of nesting is within 5 percent of `html5ever`, so the cost of a
-deeper document comes from the tree construction rules, not from the tree.
+The benchmark parses into a tree of its own (`bench/src/tree.rs`), a vector of
+72-byte nodes with names in `Box<str>` and children in a vector, because the
+crate writes into any `TreeSink`. A wider tree costs more memory.
 
-Run `cargo run --release` and `cargo run --release mem` in `benches/html/` to
-compare on your own machine.
+Run `cargo run --release` and `cargo run --release mem` in `bench/` to compare
+on your own machine.
 
 ## Tests
 

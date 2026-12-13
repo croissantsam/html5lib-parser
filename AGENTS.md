@@ -234,6 +234,20 @@ element and the full named character reference table. Do not use this
 parser for hostile or full-web content without those protections, and do not
 claim full HTML support.
 
+## The benchmark
+
+`bench/` is a separate Cargo workspace that compares this crate with `html5ever`,
+`scraper` and `html5gum`. It is not a workspace member and it is not part of a
+release build. It parses into `bench/src/tree.rs`, a compact arena tree of 72-byte
+nodes, so the numbers show the parser and a tree of that shape. Keep the tree
+small: a wider node is a real memory cost on a page.
+
+```sh
+cd bench
+cargo run --release        # speed
+cargo run --release mem    # memory kept and peak
+```
+
 ## Dependencies
 
 None. This crate must stay free of document, engine, shell and FFI crates: the

@@ -23,3 +23,5 @@ jobs:
         run: cargo clippy --all-targets -- -D warnings
       - name: Test
         run: cargo test
+      - name: Lints of the benchmark
+        run: cd bench && cargo fmt -- --check && cargo clippy -- -D warnings

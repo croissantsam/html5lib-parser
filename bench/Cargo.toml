@@ -1,0 +1,20 @@
+[package]
+name = "html-bench"
+description = "Benchmark of html5lib-parser against other Rust HTML parsers."
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+# A separate workspace: the benchmark is not part of the crate build.
+[workspace]
+
+[dependencies]
+html5lib-parser = { path = ".." }
+html5ever = "0.40"
+markup5ever_rcdom = "0.40"
+scraper = "0.29"
+html5gum = "0.9"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
