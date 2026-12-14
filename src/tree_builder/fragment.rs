@@ -108,6 +108,19 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
         };
         self.open.push(clone);
         self.fragment = Some(clone);
+        // A `template` context keeps its children in a contents node, as a
+        // template in a document does, and the first token picks the mode of
+        // that content: `<td>` starts the row rules, as the html5lib cases
+        // expect.
+        if namespace == Namespace::Html && name == "template" {
+            let contents = self.sink.create_contents();
+            self.attach(clone, contents);
+            self.open.push(contents);
+            self.template_modes.push(Mode::InTemplate);
+            self.fragment_contents = Some(contents);
+            self.mode = Mode::InTemplate;
+            return;
+        }
         self.mode = fragment_mode(namespace, name);
     }
 
@@ -115,7 +128,8 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
     fn finish_fragment(mut self) -> S {
         self.finish_selected_contents();
         let root = self.sink.root();
-        let Some(clone) = self.fragment else {
+        let holder = self.fragment_contents.or(self.fragment);
+        let Some(clone) = holder else {
             return self.sink;
         };
         for child in self.sink.children(clone) {

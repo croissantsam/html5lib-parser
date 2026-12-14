@@ -29,7 +29,9 @@ and pushable: it is not read-only vendor code. Only the WPT case files under
 - `parse_fragment_into`: parses the content of one context element, as an
   `innerHTML` setter does. The context is a tag name such as `div`, or a
   foreign element written as `svg path`. The returned sink holds the fragment
-  children directly, because a fragment has no document structure.
+  children directly, because a fragment has no document structure. A `template`
+  context keeps its children in a contents node, and the first token picks the
+  mode of that content, so `<td>` survives and starts the row rules.
 - `ParseOptions`: the scripting flag. With scripting on, `noscript` holds raw
   text; with scripting off, its children are markup.
 - `TreeSink`: the tree interface. It creates, attaches and reads nodes, and the

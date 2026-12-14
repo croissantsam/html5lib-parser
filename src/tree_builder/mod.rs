@@ -147,6 +147,8 @@ struct TreeBuilder<'a, S: TreeSink> {
     scripting: bool,
     /// The context clone of a fragment parse.
     fragment: Option<S::Node>,
+    /// The contents node a `template` context clone holds its children in.
+    fragment_contents: Option<S::Node>,
     /// Counts the mode resets, so a temporary mode can tell that the rules
     /// inside it picked a new mode.
     mode_reset: u32,
@@ -179,6 +181,7 @@ impl<'a, S: TreeSink> TreeBuilder<'a, S> {
             form: None,
             scripting: options.scripting,
             fragment: None,
+            fragment_contents: None,
             mode_reset: 0,
             has_selectedcontent: false,
             scripts,
