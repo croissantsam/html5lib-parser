@@ -155,9 +155,8 @@ count.
 - `rb`, `rt`, `rtc` and `rp` close the previous ruby text when a `ruby` element
   is in scope. `rt` and `rp` stop at an open `rtc`, so they nest inside it.
   `close_implied_end_tags` pops the elements that an implied end tag closes.
-- The active list holds a marker per open cell or caption as a length. A close
-  truncates the list back to that length. `object`, `marquee` and templates do
-  not add markers yet.
+- The active list holds a marker per open cell, caption, `object`, `marquee` or
+  template as a length. A close truncates the list back to that length.
 - No `unwrap` or `expect` in production paths, except the existing documented
   stack and DOM guard invariants.
 - This crate forbids `unsafe`.
@@ -201,8 +200,8 @@ the document.
 
 The adoption agency covers the current-node fast path, the stale-entry cleanup,
 the scope check, the close with list removal, and the furthest-block step over a
-special element. The marker entries of the active list are still absent, because
-table cells, `object`, `marquee` and templates are not parsed.
+special element. The markers of the active list stop reconstruction across table
+cells, captions, `object`, `marquee` and templates.
 
 Foreign content is supported for `svg` and `math`: children stay in the foreign
 namespace, the SVG and MathML names and attributes get their own case, an HTML
@@ -235,10 +234,14 @@ Fragment parsing follows the specification for every context of the corpus:
 the context clone picks the insertion mode, a raw text context keeps the whole
 input as text, and the finished document holds the clone's children.
 
-Not implemented: the copy of the selected option into a `selectedcontent`
-element and the full named character reference table. Do not use this
-parser for hostile or full-web content without those protections, and do not
-claim full HTML support.
+A `select` copies the children of its selected option into its
+`selectedcontent` element when the parse ends. The named character reference
+table holds all 2,231 WHATWG names and is generated in
+`src/character_references/table.rs`.
+
+The parser does not sanitize its output. A caller that takes hostile markup
+must sanitize the tree itself, and the parser does not claim full web-platform
+support.
 
 ## The benchmark
 

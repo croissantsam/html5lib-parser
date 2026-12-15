@@ -11,7 +11,8 @@
 //! # Supported subset (milestone M1)
 //!
 //! - Doctype, comments, start and end tags, quoted and unquoted attributes.
-//! - Common character references, numeric references and the raw text elements
+//! - Named character references (the full WHATWG table), numeric references
+//!   and the raw text elements
 //!   `script`, `style`, `xmp`, `iframe`, `noembed`, `noframes` and `plaintext`,
 //!   plus RCDATA `title` and `textarea`.
 //! - Implied `html`, `head` and `body` elements.
@@ -23,10 +24,11 @@
 //! - Trees, tables, templates, foreign content and fragment parsing for the
 //!   cases of the html5lib corpus.
 //!
-//! Full HTML tree construction is not implemented yet: the `select` insertion
-//! mode, the template insertion mode for table markup and the full named
-//! character reference table are missing. Do not use this parser for hostile or
-//! full-web content without those protections.
+//! The tree builder covers the `select` insertion modes, the template rules for
+//! table markup, the `selectedcontent` copy of the selected option and the
+//! active formatting markers of cells, captions, `object`, `marquee` and
+//! templates. The parser does not sanitize its output: a caller that takes
+//! hostile markup must sanitize the tree itself.
 
 #![forbid(unsafe_code)]
 

@@ -36,11 +36,12 @@ every row does the same job. Memory is the allocator's view. Run `cargo run
   skips them and counts them.
 - Fragment parsing, the scripting flag, SVG and MathML content, tables,
   templates, and the adoption agency algorithm are implemented.
-- Three parts are missing: the `select` insertion mode of the full
-  specification, the template insertion mode for table markup, and the full
-  named character reference table.
-- **Do not parse hostile or untrusted pages with this crate yet.** The missing
-  parts are not a defense; they are a gap in the tree the parser builds.
+- The `select` insertion modes, the template rules for table markup, the
+  `selectedcontent` copy of the selected option and the full named character
+  reference table (2,231 names) are implemented.
+- **Do not parse hostile or untrusted pages with this crate yet.** The parser
+  does not sanitize its output; a caller that takes untrusted markup must
+  sanitize the tree itself.
 
 ## Performance
 
