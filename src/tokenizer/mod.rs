@@ -24,11 +24,6 @@ pub(crate) struct Tokenizer<'a> {
 }
 
 impl<'a> Tokenizer<'a> {
-    #[cfg(test)]
-    pub(crate) fn new(input: &'a str) -> Self {
-        Self::with_scripting(input, false)
-    }
-
     pub(crate) fn with_scripting(input: &'a str, scripting: bool) -> Self {
         // Input stream preprocessing turns CR and CRLF into LF before the
         // tokenizer sees them, so a carriage return never reaches a token.
@@ -349,16 +344,18 @@ impl<'a> Tokenizer<'a> {
 
         let mut public_id = None;
         let mut system_id = None;
-        loop {
+        // The identifiers are read once, in order: the keyword, its public
+        // identifier and an optional system identifier.
+        'ids: {
             self.skip_whitespace();
             let rest = &self.input[self.position..];
             if rest.is_empty() {
                 force_quirks = true;
-                break;
+                break 'ids;
             }
             if rest.starts_with('>') {
                 self.position += 1;
-                break;
+                break 'ids;
             }
             let keyword = if starts_with_ignore_case(rest, "public") {
                 Some(true)
@@ -371,7 +368,7 @@ impl<'a> Tokenizer<'a> {
                 // Garbage after the name.
                 force_quirks = true;
                 self.skip_to_gt();
-                break;
+                break 'ids;
             };
             self.position += 6;
             // The keyword may touch its quote: that is an error without the
@@ -380,7 +377,7 @@ impl<'a> Tokenizer<'a> {
             let Some(identifier) = self.quoted_doctype_id(&mut force_quirks) else {
                 force_quirks = true;
                 self.skip_to_gt();
-                break;
+                break 'ids;
             };
             if is_public {
                 public_id = Some(identifier);
@@ -389,22 +386,22 @@ impl<'a> Tokenizer<'a> {
                 let rest = &self.input[self.position..];
                 if rest.starts_with('>') {
                     self.position += 1;
-                    break;
+                    break 'ids;
                 }
                 if rest.is_empty() {
                     force_quirks = true;
-                    break;
+                    break 'ids;
                 }
                 if !rest.starts_with('"') && !rest.starts_with('\'') {
                     // A missing quote before the system identifier.
                     force_quirks = true;
                     self.skip_to_gt();
-                    break;
+                    break 'ids;
                 }
                 let Some(identifier) = self.quoted_doctype_id(&mut force_quirks) else {
                     force_quirks = true;
                     self.skip_to_gt();
-                    break;
+                    break 'ids;
                 };
                 system_id = Some(identifier);
             } else {
@@ -415,16 +412,16 @@ impl<'a> Tokenizer<'a> {
             let rest = &self.input[self.position..];
             if rest.starts_with('>') {
                 self.position += 1;
-                break;
+                break 'ids;
             }
             if rest.is_empty() {
                 force_quirks = true;
-                break;
+                break 'ids;
             }
             // A character after the identifier is an error, but it does not
             // set the force-quirks flag.
             self.skip_to_gt();
-            break;
+            break 'ids;
         }
 
         Token::Doctype {
