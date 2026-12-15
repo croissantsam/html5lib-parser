@@ -257,7 +257,26 @@ impl<'a> Tokenizer<'a> {
 
         let data_start = end + after.len() - after.trim_start().len();
         let data_rest = &rest[data_start..];
-        let data_end = data_rest.find('>').unwrap_or(data_rest.len());
+        // A `>` inside a quoted pseudo-attribute belongs to the data, not to
+        // the end of the instruction.
+        let mut quote: Option<u8> = None;
+        let mut data_end = data_rest.len();
+        for (index, byte) in data_rest.bytes().enumerate() {
+            match quote {
+                Some(open) if byte == open => quote = None,
+                Some(_) => {}
+                None if (byte == b'"' || byte == b'\'')
+                    && data_rest[index + 1..].contains(byte as char) =>
+                {
+                    quote = Some(byte);
+                }
+                None if byte == b'>' => {
+                    data_end = index;
+                    break;
+                }
+                None => {}
+            }
+        }
         let data = data_rest[..data_end]
             .strip_suffix('?')
             .unwrap_or(&data_rest[..data_end]);
@@ -265,7 +284,7 @@ impl<'a> Tokenizer<'a> {
         self.position += consumed;
         Some(Token::ProcessingInstruction {
             target: target.to_owned(),
-            data: data.to_owned(),
+            data: data.replace('\0', "\u{fffd}"),
         })
     }
 
