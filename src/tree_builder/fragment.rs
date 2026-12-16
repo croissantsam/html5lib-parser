@@ -31,9 +31,9 @@ pub fn parse_fragment_into<S: TreeSink>(
     context: &str,
     options: ParseOptions,
 ) -> S {
-    let (namespace, name) = split_context(context);
+    let (namespace, name, encoding) = split_context(context);
     let mut builder = TreeBuilder::new(sink, options, None);
-    builder.setup_fragment(namespace, &name);
+    builder.setup_fragment(namespace, &name, encoding.as_deref());
 
     let raw = raw_context_text(input, namespace, &name, options.scripting);
     match raw {
@@ -52,15 +52,36 @@ pub fn parse_fragment_into<S: TreeSink>(
 }
 
 /// Splits an html5lib context name into its namespace and local name.
-fn split_context(context: &str) -> (Namespace, String) {
+///
+/// A MathML `annotation-xml` context may carry a third part with its encoding,
+/// so the context clone is an HTML integration point when it has one.
+fn split_context(context: &str) -> (Namespace, String, Option<String>) {
     let mut parts = context.split_whitespace();
     let first = parts.next().unwrap_or_default();
-    match (first, parts.next()) {
-        ("svg", Some(name)) => (Namespace::Svg, name.to_owned()),
-        ("math", Some(name)) => (Namespace::MathMl, name.to_owned()),
-        ("", _) => (Namespace::Html, "div".to_owned()),
-        (name, _) => (Namespace::Html, name.to_owned()),
-    }
+    let encoding = parts.next().map(str::to_owned);
+    let third = parts.next().map(str::to_owned);
+    let encoding = if first == "math" && encoding.as_deref() == Some("annotation-xml") {
+        third
+    } else {
+        None
+    };
+    let name = if first == "svg" || first == "math" {
+        context
+            .split_whitespace()
+            .nth(1)
+            .unwrap_or_default()
+            .to_owned()
+    } else if first.is_empty() {
+        "div".to_owned()
+    } else {
+        first.to_owned()
+    };
+    let namespace = match first {
+        "svg" => Namespace::Svg,
+        "math" => Namespace::MathMl,
+        _ => Namespace::Html,
+    };
+    (namespace, name, encoding)
 }
 
 /// Returns the whole input as text for a context that is a raw text element.
@@ -126,7 +147,7 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
     }
 
     /// Creates the `html` root and the context clone, and picks the mode.
-    fn setup_fragment(&mut self, namespace: Namespace, name: &str) {
+    fn setup_fragment(&mut self, namespace: Namespace, name: &str, encoding: Option<&str>) {
         let root = self.sink.create_element(Namespace::Html, "html");
         self.attach(self.sink.root(), root);
         self.html = Some(root);
@@ -136,6 +157,9 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
             root
         } else {
             let element = self.sink.create_element(namespace, name);
+            if let Some(encoding) = encoding {
+                assert!(self.sink.set_attribute(element, None, "encoding", encoding));
+            }
             self.attach(root, element);
             element
         };

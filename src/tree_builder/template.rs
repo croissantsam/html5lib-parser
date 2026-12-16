@@ -12,6 +12,7 @@
 
 use super::TreeSink;
 use super::{Mode, TreeBuilder};
+use crate::sink::Namespace;
 use crate::token::Token;
 
 use crate::token::Attributes;
@@ -24,14 +25,21 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
     pub(super) fn start_template(&mut self, attributes: Attributes<'_>) {
         self.frameset_ok = false;
         let template = self.append_element("template", attributes);
+        let namespace = self.sink.template_content_namespace(template);
         let contents = self.sink.create_contents();
+        self.sink.set_template_namespace(contents, namespace);
         self.attach(template, contents);
         self.open.push(contents);
         self.push_marker();
-        // The content picks its own mode from the first token, so the initial
-        // mode stays "in template".
-        self.template_modes.push(Mode::InTemplate);
-        self.mode = Mode::InTemplate;
+        // HTML template content picks its mode from the first token. Foreign
+        // template content uses the body rules of its namespace.
+        let mode = if namespace == Namespace::Html {
+            Mode::InTemplate
+        } else {
+            Mode::InBody
+        };
+        self.template_modes.push(mode);
+        self.mode = mode;
     }
 
     /// Closes the nearest open template element and its contents node.

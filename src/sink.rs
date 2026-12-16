@@ -143,6 +143,22 @@ pub trait TreeSink {
     /// bookkeeping here. The default does nothing.
     fn stream_finish_template(&mut self, _template: Self::Node) {}
 
+    /// Returns the parser namespace for the contents of `template`.
+    ///
+    /// A `<template for>` element gets the namespace of its patch target. A
+    /// sink that does not patch templates keeps the HTML namespace.
+    fn template_content_namespace(&mut self, _template: Self::Node) -> Namespace {
+        Namespace::Html
+    }
+
+    /// Records the parser namespace of a template contents node.
+    fn set_template_namespace(&mut self, _contents: Self::Node, _namespace: Namespace) {}
+
+    /// Returns the parser namespace recorded for a template contents node.
+    fn template_namespace(&self, _contents: Self::Node) -> Option<Namespace> {
+        None
+    }
+
     /// Notes a script element that the input left open at the end of a parse.
     ///
     /// The standard marks such a script as already started, so it never runs.
@@ -265,6 +281,18 @@ impl<T: TreeSink> TreeSink for &mut T {
 
     fn stream_finish_template(&mut self, template: Self::Node) {
         T::stream_finish_template(&mut **self, template);
+    }
+
+    fn template_content_namespace(&mut self, template: Self::Node) -> Namespace {
+        T::template_content_namespace(&mut **self, template)
+    }
+
+    fn set_template_namespace(&mut self, contents: Self::Node, namespace: Namespace) {
+        T::set_template_namespace(&mut **self, contents, namespace);
+    }
+
+    fn template_namespace(&self, contents: Self::Node) -> Option<Namespace> {
+        T::template_namespace(&**self, contents)
     }
 
     fn script_unclosed(&mut self, script: Self::Node) {

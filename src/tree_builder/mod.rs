@@ -530,8 +530,31 @@ impl<'a, S: TreeSink> TreeBuilder<'a, S> {
     fn current_namespace(&self) -> Namespace {
         self.open
             .last()
-            .and_then(|&node| self.sink.element_namespace(node))
+            .and_then(|&node| {
+                self.sink
+                    .template_namespace(node)
+                    .or_else(|| self.sink.element_namespace(node))
+            })
             .unwrap_or(Namespace::Html)
+    }
+
+    /// Returns `true` when a foreign template contents boundary is nearer than
+    /// any HTML integration point, so an HTML breakout tag is ignored.
+    fn in_foreign_template(&self) -> bool {
+        for &node in self.open.iter().rev() {
+            if let Some(namespace) = self.sink.template_namespace(node) {
+                return namespace != Namespace::Html;
+            }
+            if let Some(namespace) = self.sink.element_namespace(node) {
+                if namespace == Namespace::Html {
+                    return false;
+                }
+                if self.is_integration_point(node) {
+                    return false;
+                }
+            }
+        }
+        false
     }
 
     /// Returns `true` when the foreign content rules take `token`.
@@ -572,7 +595,13 @@ impl<'a, S: TreeSink> TreeBuilder<'a, S> {
     /// inserted inside it.
     fn pop_foreign(&mut self) {
         while self.open.len() > 1 {
-            if self.current_namespace() == Namespace::Html || self.current_is_integration_point() {
+            if self.current_namespace() == Namespace::Html
+                || self.current_is_integration_point()
+                || self
+                    .open
+                    .last()
+                    .is_some_and(|&node| self.sink.template_namespace(node).is_some())
+            {
                 break;
             }
             self.open.pop();

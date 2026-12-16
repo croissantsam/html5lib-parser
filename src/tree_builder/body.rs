@@ -145,6 +145,9 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
                 self_closing,
             } => {
                 if is_breakout(&name, &attributes) {
+                    if self.in_foreign_template() {
+                        return None;
+                    }
                     self.pop_foreign();
                     Some(Token::StartTag {
                         name,
@@ -165,6 +168,9 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
                 }
             }
             Token::EndTag { name } if matches!(name.as_ref(), "p" | "br") => {
+                if self.in_foreign_template() {
+                    return None;
+                }
                 self.pop_foreign();
                 Some(Token::EndTag { name })
             }
@@ -185,6 +191,9 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
         let mut index = self.open.len();
         while index > 1 {
             let node = self.open[index - 1];
+            if self.sink.is_contents(node) {
+                return None;
+            }
             if self
                 .sink
                 .element_name(node)
@@ -194,6 +203,9 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
                 return None;
             }
             index -= 1;
+            if self.sink.is_contents(self.open[index - 1]) {
+                return None;
+            }
             // The previous entry takes over the walk, unless it belongs to
             // HTML: then the body rules close it.
             if self.element_name(self.open[index - 1]).is_some() {
