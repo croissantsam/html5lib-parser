@@ -247,34 +247,39 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
     /// still open. Every entry after that point is replaced by a fresh element
     /// with the same name and attributes, attached to the current node.
     pub(super) fn reconstruct_formatting(&mut self) {
-        // Entries at or before the last marker belong to an outer cell, caption
-        // or template, so they are not reconstructed here.
-        let floor = self.active.last_marker();
-        let Some(last) = self.active.len().checked_sub(1) else {
-            return;
-        };
-        if last < floor {
-            return;
-        }
-        let Some(node) = self.active.get(last) else {
-            return;
-        };
-        if self.on_stack(node) {
-            return;
-        }
-
-        let mut index = last;
-        while index > floor {
-            index -= 1;
-            if self
-                .active
-                .get(index)
-                .is_some_and(|node| self.on_stack(node))
-            {
-                index += 1;
-                break;
+        let mut index = if let Some(index) = self.reconstruct_resume.take() {
+            index
+        } else {
+            // Entries at or before the last marker belong to an outer cell, caption
+            // or template, so they are not reconstructed here.
+            let floor = self.active.last_marker();
+            let Some(last) = self.active.len().checked_sub(1) else {
+                return;
+            };
+            if last < floor {
+                return;
             }
-        }
+            let Some(node) = self.active.get(last) else {
+                return;
+            };
+            if self.on_stack(node) {
+                return;
+            }
+
+            let mut index = last;
+            while index > floor {
+                index -= 1;
+                if self
+                    .active
+                    .get(index)
+                    .is_some_and(|node| self.on_stack(node))
+                {
+                    index += 1;
+                    break;
+                }
+            }
+            index
+        };
 
         while let Some(node) = self.active.get(index) {
             let Some(name) = self.element_name(node).map(str::to_owned) else {
@@ -291,6 +296,11 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
                 break;
             }
             index += 1;
+            if self.sink.stream_checkpoint() {
+                self.reconstruct_resume = Some(index);
+                self.stream_paused = true;
+                return;
+            }
         }
     }
 }

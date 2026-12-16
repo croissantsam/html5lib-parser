@@ -60,7 +60,7 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
                     self.frameset_ok = false;
                 }
                 self.reconstruct_formatting();
-                if self.sink.stream_halted() {
+                if self.stream_paused || self.sink.stream_halted() {
                     return;
                 }
                 self.append_text(&text);
@@ -399,6 +399,9 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
         // across them.
         if matches!(name, "applet" | "marquee" | "object") {
             self.reconstruct_formatting();
+            if self.stream_paused {
+                return;
+            }
             self.append_element(name, attributes);
             self.push_marker();
             return;
@@ -450,6 +453,9 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
         }
         if !is_block_start(name) {
             self.reconstruct_formatting();
+            if self.stream_paused {
+                return;
+            }
         }
 
         self.append_element(name, attributes);
@@ -515,16 +521,28 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
                 self.remove_from_stack(existing);
             }
             self.reconstruct_formatting();
+            if self.stream_paused {
+                return;
+            }
         } else if name == "nobr" {
             self.reconstruct_formatting();
+            if self.stream_paused {
+                return;
+            }
             // A `nobr` looks for the open element, not the active list, so a
             // marker between them does not hide the outer element.
             if self.named_in_scope("nobr") {
                 self.adoption_agency("nobr");
                 self.reconstruct_formatting();
+                if self.stream_paused {
+                    return;
+                }
             }
         } else {
             self.reconstruct_formatting();
+            if self.stream_paused {
+                return;
+            }
         }
 
         let element = self.append_element(name, attributes);

@@ -171,6 +171,12 @@ struct TreeBuilder<'a, S: TreeSink> {
     deferred_script: Option<ScriptFrame<S::Node>>,
     /// The fragment context is a live element of the caller, not a clone.
     external_fragment: bool,
+    /// A streaming token paused before its DOM writes finished.
+    stream_paused: bool,
+    /// The next entry that streaming formatting reconstruction resumes at.
+    reconstruct_resume: Option<usize>,
+    /// The token to replay after a streaming pause.
+    pending_token: Option<Token<'static>>,
 }
 
 impl<'a, S: TreeSink> TreeBuilder<'a, S> {
@@ -200,7 +206,25 @@ impl<'a, S: TreeSink> TreeBuilder<'a, S> {
             pause_scripts: false,
             deferred_script: None,
             external_fragment: false,
+            stream_paused: false,
+            reconstruct_resume: None,
+            pending_token: None,
         }
+    }
+
+    /// Returns the token that a streaming pause left for replay.
+    pub(super) fn take_pending_token(&mut self) -> Option<Token<'static>> {
+        self.pending_token.take()
+    }
+
+    /// Stores the token that a streaming pause left for replay.
+    pub(super) fn set_pending_token(&mut self, token: Token<'static>) {
+        self.pending_token = Some(token);
+    }
+
+    /// Takes the pause flag of the token that just ran.
+    pub(super) fn take_stream_paused(&mut self) -> bool {
+        std::mem::take(&mut self.stream_paused)
     }
 
     /// Sends every token of `tokenizer` through the tree builder.
@@ -230,6 +254,7 @@ impl<'a, S: TreeSink> TreeBuilder<'a, S> {
     fn process(&mut self, token: Token) {
         // A `script` end tag and the end of the input are the points where a
         // script runs: a script that the input never closed still runs.
+        let eof = matches!(&token, Token::Eof);
         let runs_script = match &token {
             Token::EndTag { name } => name == "script",
             Token::Eof => true,
@@ -241,6 +266,7 @@ impl<'a, S: TreeSink> TreeBuilder<'a, S> {
         // Foreign content takes its own tokens before any insertion mode runs.
         let Some(token) = self.foreign_token(token) else {
             if runs_script {
+                self.note_unclosed_script(eof);
                 self.finish_script();
             }
             return;
@@ -266,7 +292,11 @@ impl<'a, S: TreeSink> TreeBuilder<'a, S> {
             Mode::AfterFrameset => self.process_after_frameset(token),
             Mode::AfterAfterFrameset => self.process_after_after_frameset(token),
         }
+        if self.stream_paused {
+            return;
+        }
         if runs_script {
+            self.note_unclosed_script(eof);
             self.finish_script();
         }
         if closes_select && self.has_selectedcontent {
@@ -735,11 +765,19 @@ impl<'a, S: TreeSink> TreeBuilder<'a, S> {
 
     /// Records the `script` element that just opened, when a hook can run it.
     fn start_script(&mut self, node: S::Node) {
-        if self.scripts.is_some() || self.pause_scripts {
-            self.script = Some(ScriptFrame {
-                node,
-                source: String::new(),
-            });
+        self.script = Some(ScriptFrame {
+            node,
+            source: String::new(),
+        });
+    }
+
+    /// Tells the sink that a script is still open at the end of the input.
+    fn note_unclosed_script(&mut self, eof: bool) {
+        if !eof {
+            return;
+        }
+        if let Some(frame) = self.script.as_ref() {
+            self.sink.script_unclosed(frame.node);
         }
     }
 

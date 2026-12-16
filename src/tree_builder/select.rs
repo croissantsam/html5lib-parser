@@ -106,6 +106,9 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
     pub(super) fn start_select(&mut self, attributes: Attributes<'_>) {
         self.frameset_ok = false;
         self.reconstruct_formatting();
+        if self.stream_paused {
+            return;
+        }
         self.append_element("select", attributes);
         self.mode = self.select_mode();
     }
@@ -131,6 +134,9 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
             self.pop_open();
         }
         self.reconstruct_formatting();
+        if self.stream_paused {
+            return;
+        }
         self.append_element("option", attributes);
     }
 
@@ -142,6 +148,9 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
             self.pop_open();
         }
         self.reconstruct_formatting();
+        if self.stream_paused {
+            return;
+        }
         self.append_element("optgroup", attributes);
     }
 

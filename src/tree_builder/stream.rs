@@ -37,6 +37,8 @@ pub enum StreamEvent<S: TreeSink> {
     },
     /// The parser processed the end of its input.
     Finished,
+    /// The parser stopped so the caller can run reactions and drain events.
+    Checkpoint,
     /// The sink stopped the parse.
     Halted,
 }
@@ -145,12 +147,32 @@ impl<S: TreeSink + 'static> FragmentStream<S> {
             if self.builder.sink.stream_halted() {
                 return StreamEvent::Halted;
             }
-            let token = match self.tokenizer.next_stream_token(eof) {
-                StreamToken::NeedMore => return StreamEvent::NeedMore,
-                StreamToken::Token(token) => token,
+            let is_eof = if let Some(token) = self.builder.take_pending_token() {
+                let is_eof = matches!(token, Token::Eof);
+                self.builder.process(token.clone());
+                if self.builder.take_stream_paused() {
+                    self.builder.set_pending_token(token);
+                    return StreamEvent::Checkpoint;
+                }
+                is_eof
+            } else {
+                let token = match self.tokenizer.next_stream_token(eof) {
+                    StreamToken::NeedMore => return StreamEvent::NeedMore,
+                    StreamToken::Token(token) => token,
+                };
+                let is_eof = matches!(token, Token::Eof);
+                if self.builder.sink.stream_checkpoint() {
+                    let owned = token.into_owned();
+                    self.builder.process(owned.clone());
+                    if self.builder.take_stream_paused() {
+                        self.builder.set_pending_token(owned);
+                        return StreamEvent::Checkpoint;
+                    }
+                } else {
+                    self.builder.process(token);
+                }
+                is_eof
             };
-            let is_eof = matches!(token, Token::Eof);
-            self.builder.process(token);
             if self.builder.current_namespace() != Namespace::Html {
                 self.tokenizer.cancel_raw_text();
             }
@@ -166,6 +188,9 @@ impl<S: TreeSink + 'static> FragmentStream<S> {
             }
             if self.builder.sink.stream_halted() {
                 return StreamEvent::Halted;
+            }
+            if !is_eof && self.builder.sink.stream_checkpoint() {
+                return StreamEvent::Checkpoint;
             }
             if is_eof {
                 self.eof_handled = true;

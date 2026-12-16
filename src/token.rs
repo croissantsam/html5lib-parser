@@ -44,3 +44,48 @@ pub(crate) enum Token<'a> {
     },
     Eof,
 }
+
+impl Token<'_> {
+    /// Returns the token with owned strings, for a replay after a pause.
+    pub(crate) fn into_owned(self) -> Token<'static> {
+        match self {
+            Token::Text(text) => Token::Text(Cow::Owned(text.into_owned())),
+            Token::StartTag {
+                name,
+                attributes,
+                self_closing,
+            } => Token::StartTag {
+                name: Cow::Owned(name.into_owned()),
+                attributes: attributes
+                    .into_iter()
+                    .map(|(name, value)| {
+                        (
+                            Cow::Owned(name.into_owned()),
+                            Cow::Owned(value.into_owned()),
+                        )
+                    })
+                    .collect(),
+                self_closing,
+            },
+            Token::EndTag { name } => Token::EndTag {
+                name: Cow::Owned(name.into_owned()),
+            },
+            Token::Comment(text) => Token::Comment(text),
+            Token::ProcessingInstruction { target, data } => {
+                Token::ProcessingInstruction { target, data }
+            }
+            Token::Doctype {
+                name,
+                public_id,
+                system_id,
+                force_quirks,
+            } => Token::Doctype {
+                name,
+                public_id,
+                system_id,
+                force_quirks,
+            },
+            Token::Eof => Token::Eof,
+        }
+    }
+}

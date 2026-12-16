@@ -47,8 +47,12 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
             .open
             .iter()
             .rposition(|&node| self.element_name(node) == Some("template"));
-        if let Some(position) = found.filter(|&position| position > 0) {
-            self.open.truncate(position);
+        if let Some(position) = found {
+            let template = self.open[position];
+            self.sink.stream_finish_template(template);
+            if position > 0 {
+                self.open.truncate(position);
+            }
         }
         self.clear_to_marker();
         self.template_modes.pop();

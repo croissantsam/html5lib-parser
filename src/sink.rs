@@ -130,6 +130,24 @@ pub trait TreeSink {
     fn stream_halted(&self) -> bool {
         false
     }
+
+    /// Returns `true` when a streaming parser must yield after a DOM write so
+    /// the caller can run custom element reactions before the next step.
+    fn stream_checkpoint(&self) -> bool {
+        false
+    }
+
+    /// Finishes a streaming template element after its end tag.
+    ///
+    /// A sink that patches or redirects the content of a template cleans its
+    /// bookkeeping here. The default does nothing.
+    fn stream_finish_template(&mut self, _template: Self::Node) {}
+
+    /// Notes a script element that the input left open at the end of a parse.
+    ///
+    /// The standard marks such a script as already started, so it never runs.
+    /// The default does nothing.
+    fn script_unclosed(&mut self, _script: Self::Node) {}
 }
 
 /// A mutable reference to a sink is a sink, so a parser can write into a tree
@@ -239,5 +257,17 @@ impl<T: TreeSink> TreeSink for &mut T {
 
     fn stream_halted(&self) -> bool {
         T::stream_halted(&**self)
+    }
+
+    fn stream_checkpoint(&self) -> bool {
+        T::stream_checkpoint(&**self)
+    }
+
+    fn stream_finish_template(&mut self, template: Self::Node) {
+        T::stream_finish_template(&mut **self, template);
+    }
+
+    fn script_unclosed(&mut self, script: Self::Node) {
+        T::script_unclosed(&mut **self, script);
     }
 }
