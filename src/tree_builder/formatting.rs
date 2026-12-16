@@ -287,6 +287,9 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
             };
             let element = self.append_element(&name, attributes);
             self.active.set(index, element);
+            if self.sink.stream_halted() {
+                break;
+            }
             index += 1;
         }
     }

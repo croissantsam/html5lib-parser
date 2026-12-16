@@ -8,6 +8,7 @@
 use crate::tokenizer::tag_end;
 
 /// Raw text scanning state for one open raw text element.
+#[derive(Clone)]
 pub(crate) struct RawText {
     pub(crate) name: String,
     pub(crate) decode_references: bool,

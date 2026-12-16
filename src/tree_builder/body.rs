@@ -60,6 +60,9 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
                     self.frameset_ok = false;
                 }
                 self.reconstruct_formatting();
+                if self.sink.stream_halted() {
+                    return;
+                }
                 self.append_text(&text);
             }
             Token::Comment(text) => {
@@ -472,7 +475,11 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
             name
         };
         let element = self.sink.create_element(namespace, name);
+        let mut has_href = false;
         for (key, value) in attributes {
+            if key.eq_ignore_ascii_case("href") || key.eq_ignore_ascii_case("xlink:href") {
+                has_href = true;
+            }
             let key = adjusted_attribute(namespace, key.as_ref());
             let applied = match foreign_attribute(key) {
                 Some((prefix, local)) => {
@@ -488,6 +495,11 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
         self.attach_open(element);
         if !self_closing {
             self.open.push(element);
+        }
+        // An SVG `script` element is a script element too: its text runs when
+        // the parser reaches its end tag.
+        if !self_closing && namespace == Namespace::Svg && name == "script" && !has_href {
+            self.start_script(element);
         }
     }
 

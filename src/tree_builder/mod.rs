@@ -17,6 +17,7 @@ mod frameset;
 mod modes;
 mod rules;
 mod select;
+mod stream;
 mod table;
 mod template;
 
@@ -28,6 +29,7 @@ use crate::tokenizer::Tokenizer;
 use formatting::ActiveFormatting;
 pub use fragment::parse_fragment_into;
 use rules::is_scope_boundary;
+pub use stream::{FragmentContext, FragmentStream, StreamEvent};
 
 /// Settings for one parse.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -37,6 +39,8 @@ pub struct ParseOptions {
     /// With scripting on, a `noscript` element holds raw text instead of
     /// markup. With scripting off, its children are parsed as markup.
     pub scripting: bool,
+    /// The context document is in quirks mode.
+    pub quirks: bool,
 }
 
 /// Runs one script while the tree builder works.
@@ -161,6 +165,12 @@ struct TreeBuilder<'a, S: TreeSink> {
     script: Option<ScriptFrame<S::Node>>,
     /// Text that a script wrote, which the tokenizer reads next.
     script_output: String,
+    /// The streaming parser stops at each script so the caller can run it.
+    pause_scripts: bool,
+    /// The script of the last end tag, waiting for the caller to run it.
+    deferred_script: Option<ScriptFrame<S::Node>>,
+    /// The fragment context is a live element of the caller, not a clone.
+    external_fragment: bool,
 }
 
 impl<'a, S: TreeSink> TreeBuilder<'a, S> {
@@ -175,7 +185,7 @@ impl<'a, S: TreeSink> TreeBuilder<'a, S> {
             mode: Mode::BeforeHead,
             frameset_ok: true,
             frameset: None,
-            quirks: false,
+            quirks: options.quirks,
             foster: false,
             template_modes: Vec::new(),
             form: None,
@@ -187,6 +197,9 @@ impl<'a, S: TreeSink> TreeBuilder<'a, S> {
             scripts,
             script: None,
             script_output: String::new(),
+            pause_scripts: false,
+            deferred_script: None,
+            external_fragment: false,
         }
     }
 
@@ -222,8 +235,14 @@ impl<'a, S: TreeSink> TreeBuilder<'a, S> {
             Token::Eof => true,
             _ => false,
         };
+        // A `selectedcontent` element holds a copy of the selected option from
+        // the end of its select, so a script after the select sees it.
+        let closes_select = matches!(&token, Token::EndTag { name } if name == "select");
         // Foreign content takes its own tokens before any insertion mode runs.
         let Some(token) = self.foreign_token(token) else {
+            if runs_script {
+                self.finish_script();
+            }
             return;
         };
         match self.mode {
@@ -249,6 +268,9 @@ impl<'a, S: TreeSink> TreeBuilder<'a, S> {
         }
         if runs_script {
             self.finish_script();
+        }
+        if closes_select && self.has_selectedcontent {
+            self.finish_selected_contents();
         }
     }
 
@@ -713,7 +735,7 @@ impl<'a, S: TreeSink> TreeBuilder<'a, S> {
 
     /// Records the `script` element that just opened, when a hook can run it.
     fn start_script(&mut self, node: S::Node) {
-        if self.scripts.is_some() {
+        if self.scripts.is_some() || self.pause_scripts {
             self.script = Some(ScriptFrame {
                 node,
                 source: String::new(),
@@ -726,6 +748,10 @@ impl<'a, S: TreeSink> TreeBuilder<'a, S> {
         let Some(frame) = self.script.take() else {
             return;
         };
+        if self.pause_scripts {
+            self.deferred_script = Some(frame);
+            return;
+        }
         let Some(runner) = self.scripts.as_mut() else {
             return;
         };

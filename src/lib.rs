@@ -43,5 +43,6 @@ mod tree_builder;
 pub use sink::{Namespace, TreeSink};
 pub use token_stream::{Token, TokenizerOptions, TokenizerState, tokenize};
 pub use tree_builder::{
-    ParseOptions, ScriptRunner, parse_fragment_into, parse_into, parse_into_with_scripts,
+    FragmentContext, FragmentStream, ParseOptions, ScriptRunner, StreamEvent, parse_fragment_into,
+    parse_into, parse_into_with_scripts,
 };

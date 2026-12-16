@@ -92,6 +92,39 @@ fn raw_context_text(
 }
 
 impl<S: TreeSink> TreeBuilder<'_, S> {
+    /// Sets up a fragment parse whose context element is a live node.
+    ///
+    /// The caller inserts the parsed children through its own sink, so the
+    /// builder never creates or moves a context clone.
+    pub(super) fn setup_stream_fragment(
+        &mut self,
+        namespace: Namespace,
+        name: &str,
+        context: S::Node,
+        contents: Option<S::Node>,
+    ) {
+        self.pause_scripts = true;
+        self.external_fragment = true;
+        let html = if namespace == Namespace::Html && name == "html" {
+            context
+        } else {
+            self.sink.create_element(Namespace::Html, "html")
+        };
+        self.html = Some(html);
+        self.fragment = Some(context);
+        if namespace == Namespace::Html && name == "template" {
+            let contents = contents.unwrap_or_else(|| self.sink.create_contents());
+            self.open.push(context);
+            self.open.push(contents);
+            self.template_modes.push(Mode::InTemplate);
+            self.fragment_contents = Some(contents);
+            self.mode = Mode::InTemplate;
+            return;
+        }
+        self.open.push(context);
+        self.mode = fragment_mode(namespace, name);
+    }
+
     /// Creates the `html` root and the context clone, and picks the mode.
     fn setup_fragment(&mut self, namespace: Namespace, name: &str) {
         let root = self.sink.create_element(Namespace::Html, "html");

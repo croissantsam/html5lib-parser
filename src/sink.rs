@@ -124,6 +124,12 @@ pub trait TreeSink {
 
     /// Returns `true` when the node is a template contents container.
     fn is_contents(&self, node: Self::Node) -> bool;
+
+    /// Returns `true` when the sink stopped the parse, such as after the
+    /// insertion point of a streaming parse became invalid.
+    fn stream_halted(&self) -> bool {
+        false
+    }
 }
 
 /// A mutable reference to a sink is a sink, so a parser can write into a tree
@@ -229,5 +235,9 @@ impl<T: TreeSink> TreeSink for &mut T {
 
     fn is_contents(&self, node: Self::Node) -> bool {
         T::is_contents(&**self, node)
+    }
+
+    fn stream_halted(&self) -> bool {
+        T::stream_halted(&**self)
     }
 }

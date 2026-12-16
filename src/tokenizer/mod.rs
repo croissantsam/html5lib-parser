@@ -13,6 +13,12 @@ use crate::raw_text::{RawText, RawTextEnd, find_raw_end};
 use crate::token::Token;
 use crate::token_stream::TokenizerState;
 
+/// Result of one tokenizer step for a streaming parser.
+pub(crate) enum StreamToken {
+    Token(Token<'static>),
+    NeedMore,
+}
+
 /// Streaming HTML tokenizer over decoded UTF-8 text.
 pub(crate) struct Tokenizer<'a> {
     input: Cow<'a, str>,
@@ -21,6 +27,9 @@ pub(crate) struct Tokenizer<'a> {
     scripting: bool,
     /// The tokenizer started in the CDATA section state.
     cdata_state: bool,
+    /// A carriage return at the end of the last appended chunk waits for the
+    /// next chunk to see whether a line feed follows it.
+    pending_cr: bool,
 }
 
 impl<'a> Tokenizer<'a> {
@@ -38,7 +47,268 @@ impl<'a> Tokenizer<'a> {
             raw: None,
             scripting,
             cdata_state: false,
+            pending_cr: false,
         }
+    }
+
+    /// Creates an empty tokenizer that accepts input chunks.
+    pub(crate) fn new_streaming(scripting: bool) -> Self {
+        Self {
+            input: Cow::Owned(String::new()),
+            position: 0,
+            raw: None,
+            scripting,
+            cdata_state: false,
+            pending_cr: false,
+        }
+    }
+
+    /// Appends a chunk to the input stream, with input preprocessing.
+    pub(crate) fn append_streaming(&mut self, chunk: &str) {
+        let mut rest = chunk;
+        if self.pending_cr {
+            self.pending_cr = false;
+            if let Some(after) = rest.strip_prefix('\n') {
+                rest = after;
+            }
+            self.input.to_mut().push('\n');
+        }
+        let mut index = 0;
+        while index < rest.len() {
+            let rest_part = &rest[index..];
+            let Some((offset, character)) = rest_part.char_indices().next() else {
+                break;
+            };
+            if character != '\r' {
+                self.input.to_mut().push(character);
+                index += offset + character.len_utf8();
+                continue;
+            }
+            index += 1;
+            if index < rest.len() && rest.as_bytes()[index] == b'\n' {
+                index += 1;
+            }
+            if index >= rest.len() && chunk.ends_with('\r') {
+                self.pending_cr = true;
+            } else {
+                self.input.to_mut().push('\n');
+            }
+        }
+    }
+
+    /// Flushes a trailing carriage return at end of input.
+    pub(crate) fn finish_streaming(&mut self) {
+        if self.pending_cr {
+            self.pending_cr = false;
+            self.input.to_mut().push('\n');
+        }
+    }
+
+    /// Starts the tokenizer in a raw text state for a fragment context.
+    pub(crate) fn set_raw_state(&mut self, name: &str, decode_references: bool, to_end: bool) {
+        self.raw = Some(RawText {
+            name: name.to_owned(),
+            decode_references,
+            to_end,
+            drop_newline: false,
+        });
+    }
+
+    /// Reads the next complete token, or reports that more input is needed.
+    pub(crate) fn next_stream_token(&mut self, eof: bool) -> StreamToken {
+        loop {
+            if self.cdata_state {
+                let rest = &self.input[self.position..];
+                if rest.is_empty() {
+                    if eof {
+                        return self.owned_next();
+                    }
+                    return StreamToken::NeedMore;
+                }
+                if rest.contains("]]>") {
+                    return self.owned_next();
+                }
+                let hold = if rest.ends_with("]]") {
+                    2
+                } else if rest.ends_with(']') {
+                    1
+                } else {
+                    0
+                };
+                let cut = rest.len() - hold;
+                if cut == 0 {
+                    if eof {
+                        return self.owned_next();
+                    }
+                    return StreamToken::NeedMore;
+                }
+                let text = rest[..cut].replace('\0', "\u{fffd}");
+                self.position += cut;
+                return StreamToken::Token(Token::Text(Cow::Owned(text)));
+            }
+            if self.raw.is_some() {
+                let Some(raw) = self.raw.clone() else {
+                    unreachable!()
+                };
+                let content = &self.input[self.position..];
+                if content.is_empty() {
+                    if eof {
+                        self.raw = None;
+                        return self.owned_next();
+                    }
+                    return StreamToken::NeedMore;
+                }
+                if raw.drop_newline {
+                    if content.starts_with('\n') {
+                        self.position += 1;
+                        if let Some(entry) = self.raw.as_mut() {
+                            entry.drop_newline = false;
+                        }
+                        continue;
+                    }
+                    if let Some(entry) = self.raw.as_mut() {
+                        entry.drop_newline = false;
+                    }
+                }
+                let content = &self.input[self.position..];
+                if content.is_empty() {
+                    if eof {
+                        self.raw = None;
+                        return self.owned_next();
+                    }
+                    return StreamToken::NeedMore;
+                }
+                let found = if raw.to_end {
+                    Some(RawTextEnd {
+                        offset: content.len(),
+                        cut_off: false,
+                    })
+                } else {
+                    find_raw_end(content, &raw.name, raw.name == "script")
+                };
+                match found {
+                    Some(end) if end.cut_off && !eof => {
+                        if end.offset > 0 {
+                            let text = &content[..end.offset];
+                            let text = if raw.decode_references {
+                                let text = text.replace('\0', "\u{fffd}");
+                                decode_character_references(&text).into_owned()
+                            } else {
+                                text.replace('\0', "\u{fffd}")
+                            };
+                            self.position += end.offset;
+                            return StreamToken::Token(Token::Text(Cow::Owned(text)));
+                        }
+                        return StreamToken::NeedMore;
+                    }
+                    Some(end) => {
+                        let mut stop = end.offset;
+                        let mut text_start = self.position;
+                        if end.cut_off {
+                            stop = content.len();
+                        }
+                        let cut = stop;
+                        let segment = &self.input[text_start..text_start + cut];
+                        if raw.to_end {
+                            let cut = if raw.decode_references && !eof {
+                                reference_safe_cut(content)
+                            } else {
+                                content.len()
+                            };
+                            if cut == 0 {
+                                if eof {
+                                    self.raw = None;
+                                    return self.owned_next();
+                                }
+                                return StreamToken::NeedMore;
+                            }
+                            let segment = &self.input[text_start..text_start + cut];
+                            self.position += cut;
+                            let text = if raw.decode_references {
+                                let segment = segment.replace('\0', "\u{fffd}");
+                                decode_character_references(&segment).into_owned()
+                            } else {
+                                segment.replace('\0', "\u{fffd}")
+                            };
+                            return StreamToken::Token(Token::Text(Cow::Owned(text)));
+                        }
+                        self.position += if end.cut_off {
+                            content.len()
+                        } else {
+                            end.offset
+                        };
+                        self.raw = None;
+                        if end.cut_off {
+                            if cut == 0 {
+                                if eof {
+                                    return self.owned_next();
+                                }
+                                return StreamToken::NeedMore;
+                            }
+                        } else if cut == 0 {
+                            continue;
+                        }
+                        let text = if raw.decode_references {
+                            let segment = segment.replace('\0', "\u{fffd}");
+                            decode_character_references(&segment).into_owned()
+                        } else {
+                            segment.replace('\0', "\u{fffd}")
+                        };
+                        let _ = &mut text_start;
+                        return StreamToken::Token(Token::Text(Cow::Owned(text)));
+                    }
+                    None => {
+                        let hold = raw_hold_suffix(content, &raw.name);
+                        let mut cut = content.len() - hold;
+                        if raw.decode_references {
+                            cut = reference_safe_cut(&content[..cut]);
+                        }
+                        if cut == 0 {
+                            return StreamToken::NeedMore;
+                        }
+                        let segment = &content[..cut];
+                        let text = if raw.decode_references {
+                            let segment = segment.replace('\0', "\u{fffd}");
+                            decode_character_references(&segment).into_owned()
+                        } else {
+                            segment.replace('\0', "\u{fffd}")
+                        };
+                        self.position += cut;
+                        return StreamToken::Token(Token::Text(Cow::Owned(text)));
+                    }
+                }
+            }
+            let rest = &self.input[self.position..];
+            if rest.is_empty() {
+                if eof {
+                    return self.owned_next();
+                }
+                return StreamToken::NeedMore;
+            }
+            if !rest.starts_with('<') {
+                let end = rest.find('<').unwrap_or(rest.len());
+                if end == rest.len() && !eof {
+                    let cut = reference_safe_cut(rest);
+                    if cut == 0 {
+                        return StreamToken::NeedMore;
+                    }
+                    let text = decode_character_references(&rest[..cut]).into_owned();
+                    self.position += cut;
+                    return StreamToken::Token(Token::Text(Cow::Owned(text)));
+                }
+                return self.owned_next();
+            }
+            if !eof && !data_markup_complete(rest) {
+                return StreamToken::NeedMore;
+            }
+            return self.owned_next();
+        }
+    }
+
+    /// Converts the next token of the whole-input tokenizer to an owned token.
+    fn owned_next(&mut self) -> StreamToken {
+        let token = self.next_token();
+        StreamToken::Token(own_token(token))
     }
 
     /// Starts in a state, for a caller that reads the token stream alone.
@@ -556,6 +826,172 @@ impl<'a> Tokenizer<'a> {
     fn skip_whitespace(&mut self) {
         skip_whitespace(&self.input, &mut self.position);
     }
+}
+
+/// Converts a borrowed token into an owned one.
+fn own_token(token: Token<'_>) -> Token<'static> {
+    match token {
+        Token::Text(text) => Token::Text(Cow::Owned(text.into_owned())),
+        Token::StartTag {
+            name,
+            attributes,
+            self_closing,
+        } => Token::StartTag {
+            name: Cow::Owned(name.into_owned()),
+            attributes: attributes
+                .into_iter()
+                .map(|(name, value)| {
+                    (
+                        Cow::Owned(name.into_owned()),
+                        Cow::Owned(value.into_owned()),
+                    )
+                })
+                .collect(),
+            self_closing,
+        },
+        Token::EndTag { name } => Token::EndTag {
+            name: Cow::Owned(name.into_owned()),
+        },
+        Token::Comment(text) => Token::Comment(text),
+        Token::ProcessingInstruction { target, data } => {
+            Token::ProcessingInstruction { target, data }
+        }
+        Token::Doctype {
+            name,
+            public_id,
+            system_id,
+            force_quirks,
+        } => Token::Doctype {
+            name,
+            public_id,
+            system_id,
+            force_quirks,
+        },
+        Token::Eof => Token::Eof,
+    }
+}
+
+/// Returns the longest suffix of `content` that may start a close tag of
+/// `name`, or an escape sequence of a script, so it can wait for more input.
+fn raw_hold_suffix(content: &str, name: &str) -> usize {
+    let close = format!("</{name}");
+    let mut patterns: Vec<&str> = vec![close.as_str()];
+    if name.eq_ignore_ascii_case("script") {
+        patterns.push("<!--");
+        patterns.push("-->");
+        patterns.push("<script");
+    }
+    let max = patterns
+        .iter()
+        .map(|pattern| pattern.len())
+        .max()
+        .unwrap_or(0);
+    let limit = content.len().min(max);
+    for length in (1..=limit).rev() {
+        let start = content.len() - length;
+        if !content.is_char_boundary(start) {
+            continue;
+        }
+        let suffix = &content[start..];
+        for pattern in &patterns {
+            if length <= pattern.len()
+                && suffix
+                    .bytes()
+                    .zip(pattern.bytes())
+                    .all(|(left, right)| left.to_ascii_lowercase() == right)
+            {
+                return length;
+            }
+        }
+    }
+    0
+}
+
+/// Returns the length of text that has no incomplete trailing character
+/// reference.
+fn reference_safe_cut(text: &str) -> usize {
+    let Some(index) = text.rfind('&') else {
+        return text.len();
+    };
+    let tail = &text[index + 1..];
+    if tail.is_empty() {
+        return index;
+    }
+    if let Some(rest) = tail.strip_prefix('#') {
+        if rest.is_empty() {
+            return index;
+        }
+        let (hex, digits) =
+            if let Some(hex) = rest.strip_prefix('x').or_else(|| rest.strip_prefix('X')) {
+                (true, hex)
+            } else {
+                (false, rest)
+            };
+        if digits.is_empty()
+            || (hex
+                && digits
+                    .chars()
+                    .all(|character| character.is_ascii_hexdigit()))
+            || (!hex && digits.chars().all(|character| character.is_ascii_digit()))
+        {
+            return index;
+        }
+        return text.len();
+    }
+    if tail
+        .chars()
+        .all(|character| character.is_ascii_alphanumeric())
+    {
+        return index;
+    }
+    text.len()
+}
+
+/// Reports whether the markup at the start of `rest` is complete.
+fn data_markup_complete(rest: &str) -> bool {
+    if rest == "<" {
+        return false;
+    }
+    if rest.starts_with("<!--") {
+        return comment_end(rest).is_some();
+    }
+    if let Some(after) = rest.strip_prefix("<!") {
+        let lower = rest[..rest.len().min(9)].to_ascii_lowercase();
+        if ("<!--".starts_with(&lower) && lower.len() < 4)
+            || ("<!doctype".starts_with(&lower) && lower.len() < 9)
+            || "<![cdata[".starts_with(&rest.to_ascii_lowercase()[..rest.len().min(9)])
+                && rest.len() < 9
+        {
+            return false;
+        }
+        if rest.starts_with("<![CDATA[") {
+            return rest.contains("]]>");
+        }
+        return tag_end(after).is_some();
+    }
+    if let Some(after) = rest.strip_prefix("<?") {
+        return tag_end(after).is_some();
+    }
+    if let Some(after) = rest.strip_prefix("</") {
+        let Some(first) = after.chars().next() else {
+            return false;
+        };
+        if first == '>' {
+            return true;
+        }
+        if first.is_ascii_alphabetic() {
+            return tag_end(after).is_some();
+        }
+        return after.contains('>');
+    }
+    let after = &rest[1..];
+    let Some(first) = after.chars().next() else {
+        return false;
+    };
+    if first.is_ascii_alphabetic() {
+        return tag_end(after).is_some();
+    }
+    true
 }
 
 /// Returns the length of the text at the start of `slice` that holds none of
