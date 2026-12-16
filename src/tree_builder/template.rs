@@ -58,9 +58,7 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
         if let Some(position) = found {
             let template = self.open[position];
             self.sink.stream_finish_template(template);
-            if position > 0 {
-                self.open.truncate(position);
-            }
+            self.open.truncate(position);
         }
         self.clear_to_marker();
         self.template_modes.pop();
@@ -131,6 +129,32 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
                 if self.named_in_scope("template") {
                     self.end_template();
                     self.process(Token::Eof);
+                }
+            }
+            Token::Text(text) => {
+                let raw_text = self.current_name().is_some_and(|name| {
+                    matches!(
+                        name,
+                        "script"
+                            | "style"
+                            | "title"
+                            | "textarea"
+                            | "xmp"
+                            | "iframe"
+                            | "noembed"
+                            | "noframes"
+                            | "plaintext"
+                    )
+                });
+                if raw_text
+                    || text
+                        .chars()
+                        .all(|character| matches!(character, '\t' | '\n' | '\x0c' | '\r' | ' '))
+                {
+                    self.process_in_body(Token::Text(text));
+                } else {
+                    self.switch_template_mode(Mode::InBody);
+                    self.process(Token::Text(text));
                 }
             }
             other => self.process_in_body(other),

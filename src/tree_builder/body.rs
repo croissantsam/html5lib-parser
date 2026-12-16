@@ -82,7 +82,12 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
                 self.start_in_body(&name, attributes, self_closing);
             }
             Token::EndTag { name } => self.end_in_body(&name),
-            Token::Eof => {}
+            Token::Eof => {
+                if self.has_open_template() {
+                    self.mode = Mode::InTemplate;
+                    self.process(Token::Eof);
+                }
+            }
         }
     }
 
