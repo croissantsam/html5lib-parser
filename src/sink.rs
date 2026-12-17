@@ -159,6 +159,13 @@ pub trait TreeSink {
         None
     }
 
+    /// Notes a form-associated element that the parser associated with a form.
+    ///
+    /// The parser calls this after it creates an element while a `form` start
+    /// tag is the document form, even when the form is not an ancestor of the
+    /// element. The default does nothing.
+    fn associate_form_control(&mut self, _control: Self::Node, _form: Self::Node) {}
+
     /// Notes a script element that the input left open at the end of a parse.
     ///
     /// The standard marks such a script as already started, so it never runs.
@@ -269,6 +276,10 @@ impl<T: TreeSink> TreeSink for &mut T {
 
     fn is_contents(&self, node: Self::Node) -> bool {
         T::is_contents(&**self, node)
+    }
+
+    fn associate_form_control(&mut self, control: Self::Node, form: Self::Node) {
+        T::associate_form_control(&mut **self, control, form)
     }
 
     fn stream_halted(&self) -> bool {

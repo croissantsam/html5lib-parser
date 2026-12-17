@@ -650,8 +650,21 @@ impl<'a, S: TreeSink> TreeBuilder<'a, S> {
     }
 
     fn create_element(&mut self, name: &str, attributes: Attributes<'_>) -> S::Node {
+        let listed = matches!(
+            name,
+            "button" | "fieldset" | "input" | "object" | "output" | "select" | "textarea"
+        );
+        let has_form_attribute = attributes
+            .iter()
+            .any(|(key, _)| key.eq_ignore_ascii_case("form"));
+        let form = self.form;
         let element = self.sink.create_element(Namespace::Html, name);
         self.apply_attributes(element, attributes);
+        if let Some(form) = form
+            && ((listed && !has_form_attribute) || name == "img")
+        {
+            self.sink.associate_form_control(element, form);
+        }
         element
     }
 
