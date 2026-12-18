@@ -8,7 +8,6 @@
 mod table;
 
 use std::borrow::Cow;
-use table::NAMED;
 
 /// The longest reference name, including its semicolon.
 const MAX_NAME: usize = 32;
@@ -76,8 +75,7 @@ fn named(after: &str) -> Option<(usize, &'static str, bool)> {
             continue;
         }
         let candidate = &bytes[..length];
-        if let Ok(index) = NAMED.binary_search_by(|(name, _)| name.as_bytes().cmp(candidate)) {
-            let (name, value) = NAMED[index];
+        if let Some((name, value)) = table::lookup(candidate) {
             return Some((length, value, !name.ends_with(';')));
         }
     }
