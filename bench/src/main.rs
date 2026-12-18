@@ -83,8 +83,12 @@ fn count_allocation(size: usize) {
     PEAK.fetch_max(current, Ordering::Relaxed);
 }
 
+// SAFETY: every method delegates to the system allocator with the same layout,
+// and updates the atomic counters. The counters stay correct on any thread.
 unsafe impl GlobalAlloc for CountingAllocator {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        // SAFETY: the caller gives a valid layout, and the system allocator
+        // owns the memory this returns.
         let pointer = unsafe { System.alloc(layout) };
         if !pointer.is_null() {
             count_allocation(layout.size());
@@ -94,10 +98,14 @@ unsafe impl GlobalAlloc for CountingAllocator {
 
     unsafe fn dealloc(&self, pointer: *mut u8, layout: Layout) {
         CURRENT.fetch_sub(layout.size(), Ordering::Relaxed);
+        // SAFETY: the pointer and layout come from a previous allocation of
+        // this allocator.
         unsafe { System.dealloc(pointer, layout) };
     }
 
     unsafe fn realloc(&self, pointer: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+        // SAFETY: the caller gives a valid pointer and layout, and `new_size`
+        // is the new size of the block.
         let new_pointer = unsafe { System.realloc(pointer, layout, new_size) };
         if !new_pointer.is_null() {
             if new_size >= layout.size() {
