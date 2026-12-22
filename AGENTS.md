@@ -272,6 +272,19 @@ inserting before and removing. Each tree uses its own primitive, which is the
 cost its user pays. Keep the four operations the same for all three when you
 change it, or the table stops comparing the same work.
 
+## Development and performance discipline
+
+- Prefer minimal changes that keep the `TreeSink` boundary and the public API
+  stable between releases.
+- Measure a parser, tree-builder or interner change with the benchmark and the
+  WPT suite before and after it. Keep the 72-byte bench node and the bounded
+  1,024-slot interner.
+- Track passed, failed, skipped and timed-out cases separately; never count a
+  skipped or scripted case as passed.
+- Run the affected case before and after the change, the related suite subset
+  before a commit, and the full suite in CI or nightly.
+- Do not add a time limit without measuring the current baseline.
+
 ## Dependencies
 
 None. This crate must stay free of document, engine, shell and FFI crates: the
