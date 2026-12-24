@@ -312,6 +312,7 @@ impl<'a, S: TreeSink> TreeBuilder<'a, S> {
             self.ensure_body();
         }
         self.finish_selected_contents();
+        self.sink.set_quirks(self.quirks);
         self.sink
     }
 }

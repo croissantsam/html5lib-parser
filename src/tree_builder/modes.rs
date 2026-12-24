@@ -22,6 +22,7 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
         ) && !matches!(&token, Token::Text(text) if is_whitespace(text));
         if sets_quirks && self.html.is_none() && !self.document_has_doctype() {
             self.quirks = true;
+            self.sink.set_quirks(true);
         }
         match token {
             Token::Doctype {
@@ -33,6 +34,7 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
                 if self.html.is_none() {
                     self.quirks = force_quirks
                         || doctype_is_quirks(public_id.as_deref(), system_id.as_deref());
+                    self.sink.set_quirks(self.quirks);
                     let doctype =
                         self.sink
                             .create_doctype(&name, public_id.as_deref(), system_id.as_deref());

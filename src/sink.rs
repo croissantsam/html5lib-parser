@@ -125,6 +125,9 @@ pub trait TreeSink {
     /// Returns `true` when the node is a template contents container.
     fn is_contents(&self, node: Self::Node) -> bool;
 
+    /// Notes whether the parsed document is in quirks mode.
+    fn set_quirks(&mut self, _quirks: bool) {}
+
     /// Returns `true` when the sink stopped the parse, such as after the
     /// insertion point of a streaming parse became invalid.
     fn stream_halted(&self) -> bool {
