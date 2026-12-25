@@ -329,7 +329,8 @@ cargo publish --dry-run
 
 Three ways to publish:
 
-- Push a commit to `main`. The `auto-release` job of `.github/workflows/ci.yml`
+- Push a commit to `main`. Agents work on `dev` and push there; the owner
+  merges `dev` into `main`, and that merge starts the auto-release. The `auto-release` job of `.github/workflows/ci.yml`
   waits for the tests and the parser cases, takes the next patch version from
   crates.io, commits it as `release: vX.Y.Z`, tags it, publishes and creates
   the GitHub release. A release commit starts with `release: v` and does not
