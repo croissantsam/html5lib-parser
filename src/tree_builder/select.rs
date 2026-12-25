@@ -267,8 +267,8 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
                 continue;
             };
             let mut options = Vec::new();
-            self.collect_named(select, "option", &mut options);
-            let selected = self.selected_option(&options);
+            self.collect_select_options(select, false, &mut options);
+            let selected = self.selected_option(select, &options);
             self.clear_children(content);
             if let Some(option) = selected {
                 for child in self.child_nodes(option) {
@@ -278,16 +278,91 @@ impl<S: TreeSink> TreeBuilder<'_, S> {
         }
     }
 
+    /// Collects the options of one select in tree order.
+    ///
+    /// An option under another option, an `hr`, a `datalist`, a nested
+    /// `selectedcontent`, a nested `select`, or a nested `optgroup` does not
+    /// belong to the list.
+    fn collect_select_options(&self, parent: S::Node, in_optgroup: bool, found: &mut Vec<S::Node>) {
+        for child in self.child_nodes(parent) {
+            match self.element_name(child) {
+                Some("option") => {
+                    found.push(child);
+                    continue;
+                }
+                Some("optgroup") => {
+                    if in_optgroup {
+                        continue;
+                    }
+                    self.collect_select_options(child, true, found);
+                    continue;
+                }
+                Some("hr" | "datalist" | "selectedcontent" | "select") => continue,
+                _ => {}
+            }
+            self.collect_select_options(child, in_optgroup, found);
+        }
+    }
+
     /// Returns the option that the select shows.
     ///
     /// An option with a `selected` attribute wins, and the last one of them
-    /// unselects the earlier ones. Without one, the first option is selected.
-    fn selected_option(&self, options: &[S::Node]) -> Option<S::Node> {
+    /// unselects the earlier ones. Without one, a single-line select with no
+    /// `multiple` attribute selects its first enabled option.
+    fn selected_option(&self, select: S::Node, options: &[S::Node]) -> Option<S::Node> {
         let chosen = options
             .iter()
             .rposition(|&option| self.sink.attribute(option, "selected").is_some())
             .and_then(|index| options.get(index).copied());
-        chosen.or_else(|| options.first().copied())
+        if chosen.is_some() {
+            return chosen;
+        }
+        if self.sink.attribute(select, "multiple").is_some() {
+            return None;
+        }
+        let size = self
+            .sink
+            .attribute(select, "size")
+            .and_then(|raw| raw.trim().parse::<usize>().ok())
+            .filter(|size| *size > 1)
+            .unwrap_or(1);
+        if size != 1 {
+            return None;
+        }
+        options
+            .iter()
+            .copied()
+            .find(|&option| !self.option_disabled_in_select(option, select))
+    }
+
+    /// Returns true when an option is disabled through itself, its nearest
+    /// optgroup, or the select.
+    fn option_disabled_in_select(&self, option: S::Node, select: S::Node) -> bool {
+        if self.sink.attribute(option, "disabled").is_some() {
+            return true;
+        }
+        let mut ancestor = self.sink.parent(option);
+        let mut seen_optgroup = false;
+        while let Some(current) = ancestor {
+            if current == select {
+                return self.sink.attribute(current, "disabled").is_some();
+            }
+            match self.element_name(current) {
+                Some("optgroup") => {
+                    if seen_optgroup {
+                        return false;
+                    }
+                    seen_optgroup = true;
+                    if self.sink.attribute(current, "disabled").is_some() {
+                        return true;
+                    }
+                }
+                Some("option" | "hr" | "datalist" | "selectedcontent" | "select") => return false,
+                _ => {}
+            }
+            ancestor = self.sink.parent(current);
+        }
+        false
     }
 
     /// Collects the descendants of `parent` named `name`, in tree order.
